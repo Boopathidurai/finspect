@@ -9,6 +9,8 @@ node_modules/
 dist/
 **/dist/
 *.tsbuildinfo
+/frontend/web/playwright-report/
+/frontend/web/test-results/
 
 # Local configuration and secrets
 .env

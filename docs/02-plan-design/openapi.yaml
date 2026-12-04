@@ -1,0 +1,191 @@
+openapi: 3.1.0
+info:
+  title: FinSpect audit API
+  version: 1.0.0
+servers:
+  - url: /api/v1
+paths:
+  /capabilities:
+    get:
+      responses:
+        '200':
+          description: Whether localImport is enabled.
+  /audits/sample:
+    post:
+      responses:
+        '200':
+          $ref: '#/components/responses/Created'
+  /audits/import:
+    post:
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          $ref: '#/components/responses/Created'
+        '400':
+          description: Invalid encoding, file size, content, or header.
+        '403':
+          description: Sample-only mode.
+        '415':
+          description: Unsupported media type.
+  /audits/{id}:
+    parameters:
+      - $ref: '#/components/parameters/AuditId'
+    get:
+      security: [{auditToken: []}]
+      responses:
+        '200':
+          $ref: '#/components/responses/Audit'
+        '404':
+          $ref: '#/components/responses/Unavailable'
+  /audits/{id}/findings:
+    parameters:
+      - $ref: '#/components/parameters/AuditId'
+    get:
+      security: [{auditToken: []}]
+      responses:
+        '200':
+          description: Current evidence-backed findings.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Finding'}
+        '404':
+          $ref: '#/components/responses/Unavailable'
+  /audits/{id}/case:
+    parameters:
+      - $ref: '#/components/parameters/AuditId'
+    patch:
+      security: [{auditToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [findingId, status]
+              properties:
+                findingId: {type: string}
+                status: {enum: [REVIEWED, CONFIRMED, DISMISSED, RESOLVED]}
+      responses:
+        '200':
+          $ref: '#/components/responses/Audit'
+        '400':
+          description: Invalid case decision.
+        '404':
+          $ref: '#/components/responses/Unavailable'
+  /audits/{id}/terms:
+    parameters:
+      - $ref: '#/components/parameters/AuditId'
+    put:
+      security: [{auditToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [transactionId]
+              properties:
+                transactionId: {type: string}
+                cancellation: {type: [string, 'null'], format: date}
+                refundDue: {type: [string, 'null'], format: date}
+                refundAmount: {type: [string, number, 'null'], description: Positive exact amount in the original debit currency.}
+      responses:
+        '200':
+          $ref: '#/components/responses/Audit'
+        '400':
+          description: Invalid or incomplete terms.
+        '404':
+          $ref: '#/components/responses/Unavailable'
+  /audits/{id}/settings:
+    parameters:
+      - $ref: '#/components/parameters/AuditId'
+    put:
+      security: [{auditToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [growth, minimumInr]
+              properties:
+                growth: {type: [number, string], description: Ratio between zero and one.}
+                minimumInr: {type: [number, string], description: Minimum positive price increase in Indian rupees.}
+      responses:
+        '200':
+          $ref: '#/components/responses/Audit'
+        '400':
+          description: Invalid rule thresholds.
+        '404':
+          $ref: '#/components/responses/Unavailable'
+components:
+  securitySchemes:
+    auditToken:
+      type: http
+      scheme: bearer
+  parameters:
+    AuditId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    Unavailable:
+      description: Audit expired, missing, or unauthorized.
+    Created:
+      description: New audit and one-time delivery of its bearer capability.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [token, audit]
+            properties:
+              token: {type: string}
+              audit: {$ref: '#/components/schemas/Audit'}
+    Audit:
+      description: Current audit state. Responses use Cache-Control no-store.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Audit'}
+  schemas:
+    Audit:
+      type: object
+      required: [id, accepted, warnings, from, through, series, findings, sources, statuses, settings]
+      properties:
+        id: {type: string, format: uuid}
+        accepted: {type: integer, minimum: 0}
+        warnings:
+          type: array
+          items:
+            type: object
+            required: [row, code]
+            properties:
+              row: {type: integer}
+              code: {enum: [rejected_row, ambiguous_payment_merchant, balance_mismatch]}
+        from: {type: [string, 'null'], format: date}
+        through: {type: [string, 'null'], format: date}
+        series: {type: array, items: {type: object}}
+        sources: {type: array, items: {type: object}}
+        findings: {type: array, items: {$ref: '#/components/schemas/Finding'}}
+        statuses: {type: object, additionalProperties: {enum: [REVIEWED, CONFIRMED, DISMISSED, RESOLVED]}}
+        settings: {type: object}
+    Finding:
+      type: object
+      required: [id, rule, version, merchant, currency, amount, impact, explanation, limitation, sources]
+      properties:
+        id: {type: string}
+        rule: {enum: [LR-002, LR-003, LR-004, LR-005]}
+        version: {type: integer, example: 1}
+        merchant: {type: string, example: Streamhouse}
+        currency: {type: string, example: INR}
+        amount: {type: string, example: '40.00'}
+        impact: {const: POTENTIAL}
+        explanation: {type: string}
+        limitation: {type: string}
+        sources: {type: array, items: {type: string}}

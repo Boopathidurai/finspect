@@ -1,0 +1,3 @@
+date,description,amount,currency,account,reference,balance
+2024-05-02,Demo merchant,-5,INR,demo,a,100
+2024-05-03,Demo merchant,-5,INR,demo,b,95

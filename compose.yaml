@@ -1,0 +1,19 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: backend/api/Dockerfile
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      FINSPECT_LOCAL_IMPORT: "false"
+    mem_limit: 512m
+    cpus: 2
+  web:
+    build:
+      context: .
+      dockerfile: frontend/web/Dockerfile
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:4173:8080"
+    mem_limit: 128m

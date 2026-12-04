@@ -1,20 +1,20 @@
-# FinSpect architecture v0.1 — proposed, not implemented
+# FinSpect architecture
 
 ## Overview
-React/Vite UI → Spring Boot REST API → independent Java financial engine. Optional H2 persistence for local investigation cases. All public-demo inputs synthetic. In private local mode, API and engine run on the user's own machine. Browser uploads are **not** local-only when the API is remotely hosted.
+React/Vite UI → Spring Boot REST API → independent Java financial engine. Cases live in the API's bounded in-memory store behind per-audit bearer capabilities. All public-demo inputs are synthetic. Private CSV import requires loopback binding and explicit opt-in. See [implementation limits](03-build/implementation.md) for deferred scope.
 
 ```mermaid
 flowchart TD
     U[React web app] --> A[Spring Boot API]
     A --> V[File validation and format detection]
-    V --> P[CSV / supported PDF adapters]
+    V --> P[Synthetic CSV profiles]
     P --> N[Canonical transaction normalization]
     N --> M[Merchant resolution]
     M --> R[Recurring cycle detection]
     R --> X[Anomaly rules]
     X --> E[Evidence backed findings]
     E --> U
-    A --> C[(Optional local case database)]
+    A --> C[Expiring in-memory audit state]
     A --> O[Metrics / health / safe logs]
 ```
 
@@ -39,8 +39,8 @@ flowchart TD
 - LR-004 post-cancellation billing: needs user-provided effective cancellation date and later debit.
 - LR-005 missing refund: needs user-provided promise/due date and statement coverage after due date; support partial refunds.
 
-## Proposed endpoints
-`POST /api/v1/audits/sample`, `POST /api/v1/audits/import`, `GET /api/v1/audits/{id}`, `GET /api/v1/audits/{id}/findings`, `PATCH /api/v1/findings/{id}`, `GET /api/v1/health` (or Actuator health under controlled exposure).
+## API endpoints
+Versioned audit, findings, terms, case, settings and capability routes are defined in [OpenAPI](02-plan-design/openapi.yaml). Health is served at `/health` and `/actuator/health`.
 API response must distinguish accepted/partially accepted/rejected imports, warnings, line refs and coverage range.
 
 ## Deployment

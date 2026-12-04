@@ -1,0 +1,50 @@
+name: Verify FinSpect
+on:
+  pull_request:
+  push:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/web/package-lock.json
+      - run: mvn -B package
+      - run: npm ci
+        working-directory: frontend/web
+      - run: npm run build
+        working-directory: frontend/web
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend/web
+      - run: |
+          java -jar backend/api/target/api-0.1.0-SNAPSHOT.jar > /tmp/finspect-api.log 2>&1 &
+          node tests/e2e/smoke.mjs
+          cd frontend/web
+          npx playwright test
+      - run: |
+          java -jar backend/api/target/api-0.1.0-SNAPSHOT.jar --server.port=18086 --finspect.local-import=true > /tmp/finspect-evaluation-api.log 2>&1 &
+          FINSPECT_API_URL=http://127.0.0.1:18086 node tests/e2e/evaluate.mjs
+      - run: npm audit --audit-level=high
+        working-directory: frontend/web
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-test-reports
+          path: |
+            backend/*/target/surefire-reports/*.txt
+            frontend/web/test-results/**/sample-audit.png
+          retention-days: 7
