@@ -1,0 +1,42 @@
+:root {
+  font-family: 'Segoe UI', sans-serif;
+  color: #17231f;
+  background: #f5f7f5;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --green: #176b52;
+  --muted: #65736d;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+button, a { font: inherit; }
+.shell { max-width: 1160px; margin: 0 auto; padding: 0 48px; }
+.topbar { height: 92px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e1e8e3; }
+.brand { display: inline-flex; align-items: center; gap: 11px; color: inherit; font-weight: 700; text-decoration: none; letter-spacing: -.03em; }
+.brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; color: white; background: var(--green); font-family: 'Segoe UI', sans-serif; }
+.privacy-label { color: #52645b; font-size: 13px; }
+.privacy-label span { color: var(--green); font-size: 9px; margin-right: 7px; }
+.welcome { max-width: 670px; padding: 104px 0 92px; }
+.eyebrow, .feature-number { color: var(--green); font-size: 11px; font-weight: 700; letter-spacing: .14em; }
+h1 { margin: 18px 0 20px; font: 600 clamp(48px, 7vw, 78px)/1.04 'Segoe UI', sans-serif; letter-spacing: -.07em; }
+.intro { max-width: 520px; color: var(--muted); font-size: 17px; line-height: 1.7; }
+.actions { margin-top: 32px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.primary { border: 0; border-radius: 8px; padding: 14px 18px; color: white; background: var(--green); font-weight: 600; }
+.primary:disabled { opacity: .66; cursor: not-allowed; }
+.availability { color: var(--muted); font-size: 12px; }
+.features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px; padding: 28px 0 58px; border-top: 1px solid #dce5df; }
+.features article { max-width: 280px; }
+.features h2 { margin: 19px 0 9px; font: 700 16px 'Segoe UI', sans-serif; letter-spacing: -.03em; }
+.features p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.65; }
+footer { display: flex; justify-content: space-between; padding: 22px 0 30px; border-top: 1px solid #e1e8e3; color: var(--muted); font-size: 12px; }
+@media (max-width: 680px) {
+  .shell { padding: 0 22px; }
+  .topbar { height: 76px; }
+  .welcome { padding: 76px 0 64px; }
+  h1 { font-size: clamp(46px, 14vw, 66px); }
+  .features { grid-template-columns: 1fr; gap: 28px; }
+  .features article { max-width: none; }
+  footer { gap: 18px; flex-wrap: wrap; }
+}
