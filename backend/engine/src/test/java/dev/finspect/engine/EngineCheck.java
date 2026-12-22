@@ -47,6 +47,12 @@ public final class EngineCheck {
         require(Audit.merge(List.of(statement, read(SCENARIO))).size() == 12, "repeat import preserves identical debits");
         require(Audit.merge(List.of(statement, read(HEADER + "2024-05-02,Clouddesk,-20,INR,one,e\n"))).size() == 12, "overlap");
         require(read("\uFEFF" + HEADER + "2024-05-02,\"Co, Inc\",-20,INR,one,\n").transactions().size() == 1, "quoted CSV with BOM");
+        var multiline = read("introductory metadata\n" + HEADER + "2024-05-02,\"Co\nInc\",-20,INR,one,r\n");
+        require(multiline.transactions().size() == 1 && multiline.transactions().getFirst().row() == 3,
+                "preamble and multiline CSV retain source row");
+        var semiAnnual = read(HEADER + "2024-01-31,Plan,-20,INR,one,a\n2024-07-31,Plan,-20,INR,one,b\n2025-01-31,Plan,-20,INR,one,c\n");
+        require(Audit.inspect(semiAnnual, Audit.Settings.DEFAULT, null).series().getFirst().cadence().equals("SEMI_ANNUAL"),
+                "semiannual recurrence");
         require(read(HEADER + "2024-02-30,Merchant,-20,INR,one,e\n").warnings().getFirst().code().equals("rejected_row"), "invalid date");
         require(read("posted,merchant,total,iso,card,id\n05/02/2024,Merchant,-10,USD,a,b\n").transactions().size() == 1, "card");
         require(read("day,payee,value,ccy,wallet,txn\n02/05/2024,Merchant,\"-1,23,456.78\",INR,a,b\n")
@@ -55,6 +61,14 @@ public final class EngineCheck {
                 .transactions().getFirst().direction() == Statement.Direction.CREDIT, "split credit");
         require(read("date,description,amount,currency,account,reference,balance\n2024-05-02,X,-5,INR,a,b,100\n2024-05-03,X,-5,INR,a,c,96\n")
                 .warnings().getFirst().code().equals("balance_mismatch"), "balance mismatch");
+        var mapping = new Statement.Mapping(2, ";", "dd/MM/uuuu", 0, 1, -1, 2, 3, -1, -1, 4,
+                "INR", "synthetic-account");
+        var mapped = Statement.readMapped("synthetic preamble\nWhen;Who;Debit;Credit;Ref\n31/01/2025;Mapped Plan;199;;A\n28/02/2025;Mapped Plan;199;;B\n31/03/2025;Mapped Plan;199;;C\n"
+                .getBytes(StandardCharsets.UTF_8), mapping);
+        require(mapped.transactions().size() == 3 && mapped.transactions().getFirst().row() == 3,
+                "generic semicolon mapping preserves source row");
+        require(Audit.inspect(mapped, Audit.Settings.DEFAULT, null).series().getFirst().cadence().equals("MONTHLY"),
+                "generic mapping feeds recurrence");
         try {
             read("%PDF-1.7");
             throw new AssertionError("PDF accepted");

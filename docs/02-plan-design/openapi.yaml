@@ -22,6 +22,8 @@ paths:
         content:
           text/csv:
             schema: {type: string, format: binary}
+          application/pdf:
+            schema: {type: string, format: binary}
       responses:
         '200':
           $ref: '#/components/responses/Created'
@@ -31,6 +33,19 @@ paths:
           description: Sample-only mode.
         '415':
           description: Unsupported media type.
+  /audits/import/mapped:
+    post:
+      description: Local-only import with explicit synthetic/generic CSV column choices. This does not verify issuer compatibility.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MappedCsv'}
+      responses:
+        '200':
+          $ref: '#/components/responses/Created'
+        '400': {description: Invalid mapping or statement.}
+        '403': {description: Local import disabled.}
   /audits/{id}:
     parameters:
       - $ref: '#/components/parameters/AuditId'
@@ -39,6 +54,50 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Audit'
+        '404':
+          $ref: '#/components/responses/Unavailable'
+    delete:
+      security: [{auditToken: []}]
+      responses:
+        '204': {description: Active audit removed from server memory.}
+        '404':
+          $ref: '#/components/responses/Unavailable'
+  /audits/{id}/imports:
+    parameters:
+      - $ref: '#/components/parameters/AuditId'
+    put:
+      security: [{auditToken: []}]
+      description: Add one local CSV or synthetic text-PDF to an active audit, up to ten imports. Reference-backed overlapping rows are suppressed; blank-reference overlaps may remain.
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: {type: string, format: binary}
+          application/pdf:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          $ref: '#/components/responses/Audit'
+        '400': {description: Invalid statement, aggregate row cap, or import count limit.}
+        '403': {description: Local import disabled.}
+        '404':
+          $ref: '#/components/responses/Unavailable'
+  /audits/{id}/imports/mapped:
+    parameters:
+      - $ref: '#/components/parameters/AuditId'
+    put:
+      security: [{auditToken: []}]
+      description: Append one explicitly mapped local UTF-8 CSV to the active audit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MappedCsv'}
+      responses:
+        '200':
+          $ref: '#/components/responses/Audit'
+        '400': {description: Invalid mapping or statement.}
+        '403': {description: Local import disabled.}
         '404':
           $ref: '#/components/responses/Unavailable'
   /audits/{id}/findings:
@@ -70,7 +129,7 @@ paths:
               required: [findingId, status]
               properties:
                 findingId: {type: string}
-                status: {enum: [REVIEWED, CONFIRMED, DISMISSED, RESOLVED]}
+                status: {enum: [REVIEWED, CONFIRMED, LEGITIMATE, UNRESOLVED, DISMISSED, RESOLVED]}
       responses:
         '200':
           $ref: '#/components/responses/Audit'
@@ -154,26 +213,65 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Audit'}
   schemas:
+    MappedCsv:
+      type: object
+      required: [csv, mapping]
+      properties:
+        csv: {type: string, description: UTF-8 CSV content up to 1 MiB; local mode only.}
+        mapping:
+          type: object
+          required: [headerLine, delimiter, datePattern, dateColumn, descriptionColumn, amountColumn, debitColumn, creditColumn, currencyColumn, accountColumn, referenceColumn, defaultCurrency, accountLabel]
+          properties:
+            headerLine: {type: integer, minimum: 1, maximum: 40}
+            delimiter: {enum: [',', ';', "\t"]}
+            datePattern: {enum: [uuuu-MM-dd, dd/MM/uuuu, dd-MM-uuuu, MM/dd/uuuu, 'dd MMM uuuu']}
+            dateColumn: {type: integer, minimum: 0}
+            descriptionColumn: {type: integer, minimum: 0}
+            amountColumn: {type: integer, description: Zero-based signed amount column or -1 for split columns.}
+            debitColumn: {type: integer, description: Zero-based debit column or -1 for signed amount.}
+            creditColumn: {type: integer, description: Zero-based credit column or -1 for signed amount.}
+            currencyColumn: {type: integer, description: Zero-based column or -1 to use defaultCurrency.}
+            accountColumn: {type: integer, description: Zero-based column or -1 to use accountLabel.}
+            referenceColumn: {type: integer, description: Zero-based column or -1 if absent.}
+            defaultCurrency: {type: string}
+            accountLabel: {type: string}
     Audit:
       type: object
-      required: [id, accepted, warnings, from, through, series, findings, sources, statuses, settings]
+      required: [id, accepted, importCount, suppressedImports, warnings, from, through, series, findings, sources, statuses, settings]
       properties:
         id: {type: string, format: uuid}
         accepted: {type: integer, minimum: 0}
+        importCount: {type: integer, minimum: 1, maximum: 10}
+        suppressedImports: {type: integer, minimum: 0, description: Rows suppressed when combining imports; includes identical full-file uploads and reference-backed overlaps.}
         warnings:
           type: array
           items:
             type: object
-            required: [row, code]
+            required: [importNumber, row, code]
             properties:
+              importNumber: {type: integer, minimum: 1}
               row: {type: integer}
               code: {enum: [rejected_row, ambiguous_payment_merchant, balance_mismatch]}
         from: {type: [string, 'null'], format: date}
         through: {type: [string, 'null'], format: date}
         series: {type: array, items: {type: object}}
-        sources: {type: array, items: {type: object}}
+        sources:
+          type: array
+          items:
+            type: object
+            required: [id, caseKey, importNumber, row, date, merchant, currency, amount, direction]
+            properties:
+              id: {type: string}
+              caseKey: {type: string, description: Stable pseudonymous SHA-256 matching key; not an anonymization guarantee.}
+              importNumber: {type: integer, minimum: 1}
+              row: {type: integer}
+              date: {type: string, format: date}
+              merchant: {type: string}
+              currency: {type: string}
+              amount: {type: string}
+              direction: {enum: [DEBIT, CREDIT]}
         findings: {type: array, items: {$ref: '#/components/schemas/Finding'}}
-        statuses: {type: object, additionalProperties: {enum: [REVIEWED, CONFIRMED, DISMISSED, RESOLVED]}}
+        statuses: {type: object, additionalProperties: {enum: [REVIEWED, CONFIRMED, LEGITIMATE, UNRESOLVED, DISMISSED, RESOLVED]}}
         settings: {type: object}
     Finding:
       type: object

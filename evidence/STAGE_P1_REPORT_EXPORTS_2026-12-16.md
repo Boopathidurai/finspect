@@ -1,0 +1,25 @@
+# P1 report exports and local statement clarification
+
+- **Task ID / lifecycle stage:** FinSpect planned investigation/export features; Build, Test, Document
+- **Timestamp (ISO 8601 + time zone):** 2026-12-16T20:46:19+05:30, Asia/Kolkata
+- **Repository commit before / after:** 0558721164b4e8f2a3b498420571e5348a91d3b9 / same HEAD; working tree remains uncommitted and contains pre-existing changes
+- **Task goal & expected acceptance:** Add local JSON and Markdown finding reports beside CSV; add validated import/export for the active audit's versioned price-rule settings. Preserve exact decimal text, source-row traceability, explanations, limitations, case status, and distinct user-recorded recoveries.
+- **Selected model:** Exact model identifier unavailable in the session metadata exposed to this task.
+- **Reasoning effort:** Unavailable.
+- **Why chosen:** These planned investigation/export capabilities do not require issuer-specific statement formats or external financial-data services.
+- **Features actually used:** Repository reads, PowerShell commands, patch edits, Maven, npm/Vite, Node test runner, Playwright attempt, Git diff checks.
+- **Codex session reference or approved redacted export:** Not attached.
+- **Human review and decisions:** Scope clarified with the user: “real-time bank statements” means importing downloaded files locally, not continuous bank-feed synchronization. No real statement data was accessed.
+- **Files modified:** frontend/web/src/findings-export.ts, frontend/web/src/main.tsx, frontend/web/src/style.css, frontend/web/src/rule-profile.ts, frontend/web/e2e/audit.spec.ts, tests/e2e/findings-export.test.mjs, tests/e2e/rule-profile.test.mjs, .github/workflows/verify.yml, README.md, docs/PRD.md, docs/03-build/implementation.md, docs/04-test/report.md.
+- **Commands actually executed, exits and results:**
+  - node --test tests/e2e/findings-export.test.mjs tests/e2e/recovery-ledger.test.mjs tests/e2e/rule-profile.test.mjs — exit 0; 6 passed.
+  - npm run build after adding rule-profile import/export — exit 0; TypeScript and Vite compiled 19 modules.
+  - npm run build — exit 0; TypeScript and Vite production build passed.
+  - mvn -B -ntp -o test — exit 0; 14 tests passed (7 engine, 7 API).
+  - mvn -B -ntp -o -DskipTests package — exit 0.
+  - git diff --check — exit 0; Git printed line-ending conversion notices.
+  - Playwright test e2e/audit.spec.ts — could not launch the configured Chromium headless executable, which is absent at the Playwright cache path. The failed test began before assertions; the run was stopped after teardown hung. Browser-level export verification remains pending.
+- **Failed attempts & root-cause correction:** Playwright could not start because chrome-headless-shell.exe is not installed in the configured cache. No browser download was attempted.
+- **Security / privacy check:** Report generation is client-side. Reports omit raw transaction descriptions and account identifiers, retain exact monetary values as strings, and label recovered amounts as user-recorded separately from potential impact. Only synthetic fixtures were used for checks. Local imports remain opt-in; live bank synchronization is out of scope.
+- **Evidence artifacts (relative paths):** tests/e2e/findings-export.test.mjs, frontend/web/e2e/audit.spec.ts, docs/04-test/report.md.
+- **Unresolved risks and next action:** Re-run the Playwright scenario on a machine with the configured browser installed. No real issuer statement was used to validate generic mapping. Other planned items—future-impact estimates, review checklist exchange, issuer validation, and additional rule guards—remain separate work.

@@ -2,6 +2,15 @@ import { expect, test } from '@playwright/test'
 
 test('loads the synthetic statement and reviews a price finding', async ({ page }, testInfo) => {
   await page.goto('/')
+  await page.route('**/api/v1/audits/sample', async route => {
+    const response = await route.fetch()
+    const body = await response.json()
+    body.audit.findings[0].merchant = '=HYPERLINK("https://example")'
+    body.audit.accepted += 1
+    body.audit.sources.push({ id: 'recovery-credit-1', caseKey: 'a'.repeat(64), row: 9,
+      date: '2025-05-10', merchant: 'Streamhouse', currency: 'INR', amount: '30.25', direction: 'CREDIT' })
+    await route.fulfill({ response, body: JSON.stringify(body) })
+  })
   await page.getByRole('button', { name: 'Load sample statement' }).click()
   await expect(page.getByRole('heading', { name: 'Statement overview' })).toBeVisible()
   const finding = page.getByRole('article').filter({ hasText: 'Price increase' })
@@ -12,5 +21,69 @@ test('loads the synthetic statement and reviews a price finding', async ({ page 
   await finding.getByLabel('Case status').selectOption('REVIEWED')
   expect((await saved).ok()).toBe(true)
   await expect(finding.getByLabel('Case status')).toHaveValue('REVIEWED')
+  await finding.getByText('Record verified recovery', { exact: true }).click()
+  await finding.getByLabel('Credited transaction').selectOption('recovery-credit-1')
+  await finding.getByLabel('Verified recovered amount (INR)').fill('20.25')
+  await finding.getByRole('button', { name: 'Save verified recovery' }).click()
+  await expect(finding.getByText('Verified recovered: INR 20.25')).toBeVisible()
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export CSV' }).click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('finspect-findings.csv')
+  const stream = await download.createReadStream()
+  const chunks: Buffer[] = []
+  for await (const chunk of stream!) chunks.push(Buffer.from(chunk))
+  const exported = Buffer.concat(chunks).toString('utf8')
+  expect(exported).toContain('case_status')
+  expect(exported).toContain('potential_amount","verified_recovered_amount')
+  expect(exported).toContain('"INR","40.00","20.25","INR"')
+  expect(exported).toContain('user-verified credit row=9')
+  expect(exported).toContain('transaction_id=')
+  expect(exported).toContain("\"'=HYPERLINK(\"\"https://example\"\")\"")
+
+  const jsonDownloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export JSON' }).click()
+  const jsonDownload = await jsonDownloadPromise
+  expect(jsonDownload.suggestedFilename()).toBe('finspect-findings.json')
+  const jsonStream = await jsonDownload.createReadStream()
+  const jsonChunks: Buffer[] = []
+  for await (const chunk of jsonStream!) jsonChunks.push(Buffer.from(chunk))
+  const jsonReport = JSON.parse(Buffer.concat(jsonChunks).toString('utf8'))
+  expect(jsonReport.findings[0].potentialAmount).toBe('40.00')
+  expect(jsonReport.findings[0].verifiedRecoveredAmount).toBe('20.25')
+  expect(jsonReport.findings[0].sourceTransactions[0].row).toBe(2)
+
+  const markdownDownloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export Markdown' }).click()
+  const markdownDownload = await markdownDownloadPromise
+  expect(markdownDownload.suggestedFilename()).toBe('finspect-findings.md')
+  const markdownStream = await markdownDownload.createReadStream()
+  const markdownChunks: Buffer[] = []
+  for await (const chunk of markdownStream!) markdownChunks.push(Buffer.from(chunk))
+  const markdownReport = Buffer.concat(markdownChunks).toString('utf8')
+  expect(markdownReport).toContain('Potential amount:** INR 40.00')
+  expect(markdownReport).toContain('User-recorded recovered amount:** INR 20.25')
+  expect(markdownReport).toContain('Statement 1; row 2;')
   await page.screenshot({ path: testInfo.outputPath('sample-audit.png'), fullPage: true })
+
+  await page.getByRole('button', { name: 'Load sample statement' }).click()
+  const restored = page.getByRole('article').filter({ hasText: 'Price increase' })
+  await expect(restored.getByLabel('Case status')).toHaveValue('REVIEWED')
+  await expect(restored.getByText('Verified recovered: INR 20.25')).toBeVisible()
+  await page.getByText('Cancellation or expected refund').click()
+  await page.getByLabel('Effective cancellation date').fill('')
+  await page.getByLabel('Promised refund date').fill('2025-03-30')
+  await page.getByLabel('Expected refund in debit currency').fill('30.25')
+  const termsSaved = page.waitForResponse(response => response.url().endsWith('/terms') && response.request().method() === 'PUT')
+  await page.getByRole('button', { name: 'Check terms' }).click()
+  expect((await termsSaved).ok()).toBe(true)
+  await expect(page.getByRole('article').filter({ hasText: 'Expected refund shortfall' })).toBeVisible()
+  await page.getByRole('button', { name: 'Load sample statement' }).click()
+  await expect(page.getByRole('article').filter({ hasText: 'Expected refund shortfall' })).toBeVisible()
+  await page.getByText('Local case privacy').click()
+  await page.getByRole('button', { name: 'Clear saved local case records' }).click()
+  await page.getByRole('button', { name: 'Load sample statement' }).click()
+  const cleared = page.getByRole('article').filter({ hasText: 'Price increase' })
+  await expect(cleared.getByLabel('Case status')).toHaveValue('POTENTIAL')
+  await expect(cleared.getByText('Verified recovered: INR 20.25')).toHaveCount(0)
 })

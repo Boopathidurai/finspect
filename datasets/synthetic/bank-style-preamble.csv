@@ -1,0 +1,11 @@
+FinSpect synthetic bank-style export — invented layout, not an issuer statement
+Period: January to July 2025; account: imaginary-demo
+date,description,amount,currency,account,reference
+2025-01-31,"STREAM HOUSE, MONTHLY PLAN",-199.00,INR,imaginary-demo,SYN-001
+2025-02-28,"STREAM HOUSE, MONTHLY PLAN",-199.00,INR,imaginary-demo,SYN-002
+2025-03-31,"STREAM HOUSE, MONTHLY PLAN",-199.00,INR,imaginary-demo,SYN-003
+2025-04-30,"STREAM HOUSE, MONTHLY PLAN",-239.00,INR,imaginary-demo,SYN-004
+2025-05-02,"CLOUD DESK
+TEAM PLAN",-499.00,INR,imaginary-demo,SYN-005
+2025-05-02,"CLOUD DESK
+TEAM PLAN",-499.00,INR,imaginary-demo,SYN-006

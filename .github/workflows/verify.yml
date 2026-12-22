@@ -28,6 +28,8 @@ jobs:
         working-directory: frontend/web
       - run: npm run build
         working-directory: frontend/web
+      - name: Test CSV export formula-injection protection
+        run: node --test tests/e2e/findings-export.test.mjs tests/e2e/recovery-ledger.test.mjs tests/e2e/rule-profile.test.mjs
       - run: npx playwright install --with-deps chromium
         working-directory: frontend/web
       - run: |
@@ -35,7 +37,8 @@ jobs:
           node tests/e2e/smoke.mjs
           cd frontend/web
           npx playwright test
-      - run: |
+      - name: Enforce labeled synthetic precision and recall targets
+        run: |
           java -jar backend/api/target/api-0.1.0-SNAPSHOT.jar --server.port=18086 --finspect.local-import=true > /tmp/finspect-evaluation-api.log 2>&1 &
           FINSPECT_API_URL=http://127.0.0.1:18086 node tests/e2e/evaluate.mjs
       - run: npm audit --audit-level=high

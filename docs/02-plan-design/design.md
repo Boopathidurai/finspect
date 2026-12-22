@@ -14,11 +14,11 @@ Canonical transaction fields are source ID, source row, posting date, account sc
 
 ## Data flow and misuse
 
-Browser → same-origin API → bounded UTF-8 parser → stateless rules → in-memory audit → browser. The bearer capability comes back only on creation. Keep it out of URLs, local storage and logs. The API rejects hosted uploads by default. An attacker can consume demo capacity and evict earlier audits. Deployment requires additional edge rate limiting and HTTPS. Formulas in descriptions are text in React and there is no spreadsheet export. PDF bytes never enter a PDF library. Aggregate metrics have only fixed labels.
+Browser → same-origin API → bounded CSV/PDF parser → stateless rules → in-memory audit → browser. The bearer capability comes back only on creation. Keep it out of URLs, local storage and logs. The API rejects hosted uploads by default. An attacker can consume demo capacity and evict earlier audits. Deployment requires additional edge rate limiting and HTTPS. PDFBox is used only by the loopback/local-import path with memory-only caching and strict byte/page/text limits; its two supported layouts are synthetic prototypes, not issuer formats. Formulas in descriptions are text in React and there is no spreadsheet export. Aggregate metrics have only fixed labels.
 
 ## Screen map
 
-Home → synthetic sample or explicit local CSV → import coverage and warnings → recurring series and findings → evidence and user decision. Cancellation/refund terms and price thresholds are on the results screen. Keyboard interaction uses native controls.
+Home → synthetic sample or opt-in local CSV/text-PDF import → coverage, warnings, recurring patterns and a searchable debit/credit register → filtered potential findings with source evidence → case desk and user decisions → cancellation/refund terms, verified-recovery ledger, settings/privacy, export and automation guide. PDF layouts remain synthetic prototypes. Keyboard interaction uses native controls.
 
 ## Local backlog
 

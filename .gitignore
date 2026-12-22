@@ -9,6 +9,7 @@ node_modules/
 dist/
 **/dist/
 *.tsbuildinfo
+.vite/
 /frontend/web/playwright-report/
 /frontend/web/test-results/
 
@@ -16,6 +17,9 @@ dist/
 .env
 .env.*
 !.env.example
+data/
+*.mv.db
+*.trace.db
 
 # IDE and operating system files
 .idea/

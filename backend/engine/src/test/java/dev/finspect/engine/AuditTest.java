@@ -25,5 +25,8 @@ class AuditTest {
             assertEquals(fixture.getValue().intValue(), parsed.transactions().size(), fixture.getKey());
             assertEquals(0, parsed.warnings().size(), fixture.getKey());
         }
+        var bankStyle = Statement.read(Files.readAllBytes(root.resolve("bank-style-preamble.csv")), null);
+        assertEquals(6, bankStyle.transactions().size());
+        assertEquals(10, bankStyle.transactions().getLast().row());
     }
 }

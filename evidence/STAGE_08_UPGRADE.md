@@ -1,0 +1,18 @@
+# Stage 8 and local case-history upgrade
+
+- **Task ID / lifecycle stage:** FinSpect Stage 8 automation and privacy-first case follow-up.
+- **Timestamp (ISO 8601 + time zone):** 2026-12-05T09:03:11+05:30, Asia/Kolkata (verification update).
+- **Repository commit before / after:** `0558721` / not committed.
+- **Task goal & expected acceptance:** Enforce synthetic precision/recall thresholds nightly; add an opt-in loopback watch-folder workflow; persist investigation statuses and user-entered refund/cancellation terms locally across matching imports; document the strict PDF boundary.
+- **Selected model:** Codex / GPT-6 family; exact model identifier unavailable in this session metadata.
+- **Reasoning effort:** Unavailable.
+- **Why chosen:** User requested implementing upgrades from their product analysis.
+- **Features actually used:** Repository reads, shell, file patches, Maven/npm verification attempts, static syntax checks.
+- **Codex session reference or approved redacted export:** Not available.
+- **Human review and decisions:** User requested local feature upgrades. No external deployment or remote system changes.
+- **Files modified:** README, API controller, OpenAPI contract, implementation/automation/architecture/PRD docs, web app and local case store, Playwright journey, synthetic evaluator, local watch-folder script.
+- **Commands actually executed, exits and results:** `node --check tests/e2e/evaluate.mjs` and `git diff --check` exited 0; PowerShell parser accepted `scripts/watch-statement-folder.ps1`. Isolated `npm ci` installed 27 packages with zero reported vulnerabilities, and `npm run build` exited 0. The temporary copy omitted `public/`, so Vite warned that the two checked-in font paths would resolve at runtime; this warning is specific to the isolated verification copy. `mvn -B -ntp -o test` passed on Microsoft OpenJDK 21.0.13.1: six tests, zero failures/errors. Workspace packaging with `mvn -B -ntp -o -pl backend/api -am package -DskipTests` failed because Windows could not rename the existing API JAR. The same package command with tests skipped succeeded from an isolated copy. The added Playwright persistence journey and full HTTP/browser E2E were not run in this continuation.
+- **Failed attempts & root-cause correction:** Direct `npm ci` could not unlink a locked native dependency file in the shared workspace. Retried in a temporary directory. The first isolated TypeScript build found an async arrow return-type error, which was fixed; the subsequent isolated build passed. Maven initially used Java 19; after installing/configuring Java 21, the six-test offline run passed. Workspace package output was blocked by the locked JAR; isolated packaging confirmed the source builds and packages.
+- **Security / privacy check:** Watcher enforces a loopback-only API, 1 MiB CSV cap, no filename/transaction output, and no persistent watcher log. Browser IndexedDB stores case status, user-entered dates/amounts, and pseudonymous stable digests; it excludes raw CSVs, merchant descriptions, account identifiers, and UPI IDs. Documentation states digests are not an anonymization guarantee and provides a browser-local delete control. PDF/OCR is expressly unsupported; future PDF scope is capped at two verified text-based layouts.
+- **Evidence artifacts (relative paths):** `docs/08-automate/automation.md`, `README.md`, `docs/ARCHITECTURE.md`, `docs/03-build/implementation.md`.
+- **Unresolved risks and next action:** Run the Playwright persistence journey and HTTP smoke/evaluation. GitHub Actions schedule and folder watcher have not been observed running remotely or against a user's local folder. PDF layouts remain unverified and unsupported.

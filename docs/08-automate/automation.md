@@ -1,5 +1,7 @@
-# Automation
+# Stage 8 automation
 
-The versioned verification workflow builds Maven and npm, runs synthetic checks, audits npm dependencies and retains synthetic test summaries for seven days. The scheduled invocation uses the default branch and requires GitHub Actions to be enabled. No credentials or write scopes are configured. To roll back, revert the workflow commit or disable the workflow in repository settings. Remote runs and fixture-failure demonstrations require observed job links.
+Stage 8 is a required lifecycle deliverable. `.github/workflows/verify.yml` runs on pull requests, pushes, manual dispatch, and nightly schedule. It builds the Java modules and frontend, runs the HTTP/browser journeys, audits npm dependencies, and evaluates four rules against labeled synthetic scenarios. `tests/e2e/evaluate.mjs` fails if any rule falls below 90% precision or 85% recall. The suite is a regression gate, not an independent holdout or a claim about real issuer data. GitHub Actions must be enabled for observed remote runs; no credentials or write scopes are configured.
 
-The optional local reminder script checks file extensions and modification timestamps in a user-selected directory. Schedule it using your own operating-system scheduler if desired. It emits a count only and does not open, transfer, or audit files.
+The local product automation is `scripts/watch-statement-folder.ps1`. An opted-in user starts it against a folder and a loopback API configured for local import. It audits new or changed CSV files in place, emits only aggregate finding counts and rule IDs, and does not write a watcher log or send a digest externally. It stops with Ctrl+C. The watcher requires an active local API and does not persist cross-process deduplication state. Cancellation/refund terms entered in the UI can be re-applied to a matching source transaction from a later import; this browser-local follow-up does not infer that a refund or cancellation is guaranteed.
+
+Remote workflow runs, threshold-failure demonstrations, and user-run watch-folder evidence remain to be collected. Do not claim these executions until they have actually occurred.

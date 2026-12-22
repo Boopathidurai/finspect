@@ -1,0 +1,18 @@
+# Separate synthetic demo and local statement mode
+
+- **Task ID / lifecycle stage:** Local statement mode / Build, Test, Review, Document, Ship
+- **Timestamp (ISO 8601 + time zone):** 2026-12-17 06:31 Asia/Kolkata
+- **Repository commit before / after:** `0558721164b4e8f2a3b498420571e5348a91d3b9` / not committed
+- **Task goal & expected acceptance:** Keep the synthetic demo available and add a distinct user choice to import downloaded bank statement files through the opt-in loopback API. The selected home-screen workflow must not mix sample transactions with a local-file audit. Disclose the supported-file limitations and lack of a live bank connection.
+- **Selected model:** Not observable in this task record.
+- **Reasoning effort:** Not observable in this task record.
+- **Why chosen:** The user asked to analyze their bank statements while retaining the synthetic demo, and selected local file imports rather than a live bank feed in the prior clarification.
+- **Features actually used:** Repository/spec read, source patch, documentation patch, TypeScript/Vite build, Maven test suite, Playwright attempt, desktop browser inspection, local app startup, diff check.
+- **Codex session reference or approved redacted export:** Not recorded.
+- **Human review and decisions:** User specified local downloaded-file imports; no statement file was selected or processed during this task.
+- **Files modified during this task:** `frontend/web/src/main.tsx`; `frontend/web/src/style.css`; `frontend/web/e2e/local-import-mode.spec.ts`; `README.md`; `docs/03-build/implementation.md`; this evidence record. Other files in the working tree were already modified or untracked before this task and were preserved.
+- **Commands actually executed, exits and results:** `npm run build` — exit 0; TypeScript and Vite production build passed. `mvn -o -B -ntp test` — exit 0; 14 Java tests passed, 0 failures/errors. `npx playwright test e2e/local-import-mode.spec.ts` — browser launch blocked because the configured Playwright Chromium executable is not installed; the two UI assertions did not execute. `git diff --check` — exit 0. The local browser was manually checked at `http://127.0.0.1:5174/`; the API capability enabled the local choice, and selecting it displayed the file upload and CSV mapping controls.
+- **Failed attempts & root-cause correction:** Playwright could not launch without its Chromium binary; no browser download was attempted. The first second-instance Vite launch was rejected because the existing Vite process held the project lock; rerunning with Vite's `--bypass-lock` option started the local-import instance on port 5174.
+- **Security / privacy check:** The API runs on `127.0.0.1:8081` with `--finspect.local-import=true`; Vite runs on `127.0.0.1:5174` and proxies only to that loopback API. The existing synthetic demo instance remains available. No real statement, credential, or personal financial data was accessed, uploaded, or added to the repository. UI and docs say imports are local file processing, not live bank synchronization; bank-specific support is unverified and PDFs are prototype layouts only.
+- **Evidence artifacts (relative paths):** `frontend/web/e2e/local-import-mode.spec.ts`; `docs/03-build/implementation.md`; this record; local UI at `http://127.0.0.1:5174/`.
+- **Unresolved risks and next action:** Browser automation remains unverified until a compatible Playwright Chromium is installed. CSV profiles/mapping and two text-PDF prototypes are not validated against bank issuers. Do not use a remotely hosted instance for real statements. No user statement was imported in this task.

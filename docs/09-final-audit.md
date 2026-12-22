@@ -9,7 +9,7 @@
 | Review | Financial, privacy and release findings | Human disposition and production readiness review |
 | Deploy | Docker files and loopback quickstart | Verified externally accessible deployment |
 | Monitor | Aggregate counters, health and operator runbook | Observed service degradation and alert data |
-| Automate | Verification workflow and opt-in local reminder | Remote runs, fixture-failure evidence and CI links |
+| Automate | Nightly synthetic regression threshold gate and opt-in local watch-folder audit | Remote runs, fixture-failure evidence and CI links |
 
 ## Judge walkthrough
 
