@@ -12,6 +12,7 @@ import java.io.IOException;
 /** Requires an account session for every sample and statement audit endpoint. */
 @Component
 public final class AccountAccessFilter extends OncePerRequestFilter {
+    public static final String ACCOUNT_EMAIL_ATTRIBUTE = "finspect.account-email";
     private final LocalAccounts accounts;
 
     public AccountAccessFilter(LocalAccounts accounts) {
@@ -21,7 +22,8 @@ public final class AccountAccessFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return !path.equals("/api/v1/audits") && !path.startsWith("/api/v1/audits/");
+        return !(path.equals("/api/v1/audits") || path.startsWith("/api/v1/audits/")
+                || path.equals("/api/v1/history") || path.startsWith("/api/v1/history/"));
     }
 
     @Override
@@ -37,6 +39,7 @@ public final class AccountAccessFilter extends OncePerRequestFilter {
             response.getWriter().write("{\"code\":\"authentication_required\"}");
             return;
         }
+        request.setAttribute(ACCOUNT_EMAIL_ATTRIBUTE, accounts.profile("Bearer " + token).email());
         chain.doFilter(request, response);
     }
 }

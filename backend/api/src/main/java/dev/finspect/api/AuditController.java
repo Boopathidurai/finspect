@@ -13,6 +13,8 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.core.env.Environment;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,7 +42,7 @@ public class AuditController {
             2025-05-06,PayPal *UNKNOWN,-100,INR,demo,g
             """.getBytes(StandardCharsets.UTF_8);
 
-    private record Stored(String token, Instant expires, List<Statement.Import> imports, Statement.Import statement,
+    private record Stored(String ownerEmail, String token, Instant expires, List<Statement.Import> imports, Statement.Import statement,
                           Audit.Settings settings, Audit.Terms terms, Audit.Result result, Map<String, Status> statuses) {}
     public enum Status { REVIEWED, CONFIRMED, LEGITIMATE, UNRESOLVED, DISMISSED, RESOLVED }
     public record Source(String id, String caseKey, int importNumber, int row, String date, String merchant, String currency, String amount, String direction) {}
@@ -57,16 +59,22 @@ public class AuditController {
     private final Map<UUID, Stored> audits = new LinkedHashMap<>();
     private final boolean localImport;
     private final MeterRegistry metrics;
+    private final AuditHistory history;
 
     @Autowired
     public AuditController(@Value("${finspect.local-import:false}") boolean localImport, MeterRegistry metrics,
-                           Environment environment) {
-        this(localImport && Set.of("127.0.0.1", "::1").contains(environment.getProperty("server.address", "")), metrics);
+                           Environment environment, AuditHistory history) {
+        this(localImport && Set.of("127.0.0.1", "::1").contains(environment.getProperty("server.address", "")), metrics, history);
     }
 
     AuditController(boolean localImport, MeterRegistry metrics) {
+        this(localImport, metrics, null);
+    }
+
+    AuditController(boolean localImport, MeterRegistry metrics, AuditHistory history) {
         this.localImport = localImport;
         this.metrics = metrics;
+        this.history = history;
     }
 
     @GetMapping("/capabilities")
@@ -176,7 +184,7 @@ public class AuditController {
             if (combined.transactions().size() > 10_000) throw new IllegalArgumentException("too_many_rows");
             Audit.Result result = Audit.inspect(combined, current.settings, current.terms);
             Map<String, Status> statuses = retainedStatuses(current, result);
-            Stored updated = new Stored(current.token, current.expires, List.copyOf(imports), combined,
+            Stored updated = new Stored(current.ownerEmail, current.token, current.expires, List.copyOf(imports), combined,
                     current.settings, current.terms, result, statuses);
             audits.put(id, updated);
             return privateResponse(view(id, updated));
@@ -254,7 +262,7 @@ public class AuditController {
     private ResponseEntity<View> update(UUID id, Stored current, Audit.Settings settings, Audit.Terms terms) {
         Audit.Result result = Audit.inspect(current.statement, settings, terms);
         Map<String, Status> statuses = retainedStatuses(current, result);
-        Stored updated = new Stored(current.token, current.expires, current.imports, current.statement, settings, terms, result, statuses);
+        Stored updated = new Stored(current.ownerEmail, current.token, current.expires, current.imports, current.statement, settings, terms, result, statuses);
         audits.put(id, updated);
         return privateResponse(view(id, updated));
     }
@@ -292,7 +300,7 @@ public class AuditController {
         Audit.Result result = Audit.inspect(statement, Audit.Settings.DEFAULT, null);
         result.findings().forEach(finding -> metrics.counter("finspect.findings", "rule", finding.rule()).increment());
         UUID id = UUID.randomUUID();
-        Stored stored = new Stored(UUID.randomUUID().toString(), Instant.now().plus(LIFETIME), List.of(statement), statement,
+        Stored stored = new Stored(requestOwner(), UUID.randomUUID().toString(), Instant.now().plus(LIFETIME), List.of(statement), statement,
                 Audit.Settings.DEFAULT, null, result, new HashMap<>());
         synchronized (this) {
             expire();
@@ -305,7 +313,9 @@ public class AuditController {
     private Stored require(UUID id, String authorization) {
         expire();
         Stored stored = audits.get(id);
-        if (stored == null || !("Bearer " + stored.token).equals(authorization)) {
+        String owner = requestOwner();
+        if (stored == null || !("Bearer " + stored.token).equals(authorization)
+                || (stored.ownerEmail != null && !stored.ownerEmail.equals(owner))) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "audit_unavailable");
         }
         return stored;
@@ -317,7 +327,7 @@ public class AuditController {
         audits.values().removeIf(audit -> !audit.expires.isAfter(now));
     }
 
-    private static View view(UUID id, Stored stored) {
+    private View view(UUID id, Stored stored) {
         var statement = stored.statement;
         Map<String, Integer> importNumbers = new HashMap<>();
         for (int i = 0; i < stored.imports.size(); i++) {
@@ -334,9 +344,23 @@ public class AuditController {
                     warnings.add(new ImportWarning(importNumber, warning.row(), warning.code())));
         }
         int suppressed = stored.imports.stream().mapToInt(input -> input.transactions().size()).sum() - sources.size();
-        return new View(id, sources.size(), stored.imports.size(), suppressed, warnings, Objects.toString(statement.from(), null),
+        View result = new View(id, sources.size(), stored.imports.size(), suppressed, warnings, Objects.toString(statement.from(), null),
                 Objects.toString(statement.through(), null), stored.result.series(), stored.result.findings(), sources,
                 Map.copyOf(stored.statuses), stored.settings);
+        if (history != null && stored.ownerEmail != null && stored.ownerEmail.equals(requestOwner())) {
+            history.save(stored.ownerEmail, result);
+        }
+        return result;
+    }
+
+    private static String requestOwner() {
+        try {
+            ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.currentRequestAttributes();
+            Object email = attributes.getRequest().getAttribute(AccountAccessFilter.ACCOUNT_EMAIL_ATTRIBUTE);
+            return email instanceof String value ? value : null;
+        } catch (IllegalStateException exception) {
+            return null;
+        }
     }
 
     private static <T> ResponseEntity<T> privateResponse(T value) {

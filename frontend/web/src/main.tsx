@@ -1,11 +1,12 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, MouseEvent as ReactMouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { clearLocalCases, findingCaseKey, listLocalCases, saveLocalCase } from './local-cases'
 import { buildFindingsReport, findingsCsv, findingsJson, findingsMarkdown } from './findings-export'
 import { createRuleProfile, parseRuleProfile, ruleProfileJson } from './rule-profile'
 import { currencyFractionDigits, sumRecoveries, validateRecoveryAmount } from './recovery-ledger'
 import type { VerifiedRecovery } from './recovery-ledger'
+import { AuditMenu, auditLinks, Icon, initials, WorkspaceMenu } from './workspace-menu'
 import './style.css'
 
 type Source = { id: string; caseKey: string; importNumber: number; row: number; date: string; merchant: string; currency: string; amount: string; direction: string }
@@ -20,16 +21,29 @@ type Audit = {
 type Session = { token: string; audit: Audit }
 type AccountProfile = { name: string; email: string }
 type AccountSession = { token: string; profile: AccountProfile }
+type HistorySummary = { id: string; createdAt: string; updatedAt: string; from: string | null; through: string | null; accepted: number; importCount: number; findingCount: number }
 type AnalysisMode = 'SYNTHETIC' | 'LOCAL'
 type TutorialView = 'WELCOME' | 'TOUR' | null
 
 const tutorialSteps = [
-  { label: '01 · Choose a view', title: 'Start with a sample or your own statement', body: 'Demo mode uses synthetic transactions. Local mode processes a CSV or supported text PDF through the FinSpect service running on your computer.' },
-  { label: '02 · Add a statement', title: 'Import your transactions', body: 'Choose a statement file to begin. FinSpect detects common CSV columns for you; if needed, Advanced CSV options lets you map the date, description, debit and credit columns.' },
-  { label: '03 · Review the results', title: 'Follow every finding back to its source', body: 'Explore recurring charges and possible anomalies, then review the linked transaction rows and mark each finding based on what you know.' },
+  { label: '01 · Choose a view', title: 'Start with a sample or your own statement', body: 'Use the top-right mode buttons to choose a synthetic sample or analyze a CSV or supported text PDF on your computer.', icons: [
+    { symbol: <Icon name="demo" />, title: 'Synthetic demo', detail: 'Explore sample transactions' },
+    { symbol: <Icon name="local" />, title: 'Local statement', detail: 'Import your own file' },
+  ] },
+  { label: '02 · Explore your review', title: 'Open the Audit menu', body: 'Once a review starts, use the grid at the top right to jump to a section.', icons: auditLinks.map(link => ({
+    ...link, symbol: <Icon name={link.id} />,
+  })) },
+  { label: '03 · My workspace', title: 'Your profile, history and help', body: 'Select your initials to edit your profile or show the help bar. The clock beside them opens saved reviews without leaving your current page.', icons: [
+    { symbol: null, title: 'Profile', detail: 'Edit your details or log out' },
+    { symbol: <Icon name="history" />, title: 'Analysis history', detail: 'Open saved reviews' },
+    { symbol: '?', title: 'Quick tour', detail: 'Replay the guide from the bottom right' },
+  ] },
 ]
 
 const tutorialStorageKey = (email: string) => `finspect-tutorial-complete:${email.trim().toLowerCase()}`
+const helpHiddenKey = 'finspect-help-hidden'
+const helpDeskEmail = 'boopath.durai@gmail.com'
+const footerTagline = 'Private spending insights'
 
 const previewCharges = [
   { month: 'Jan', amount: 199 }, { month: 'Feb', amount: 199 },
@@ -96,13 +110,17 @@ const money = (value: string, currency: string) =>
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
-  if (path.startsWith('/audits/') && !headers.has('X-Finspect-Account')) {
+  if ((path.startsWith('/audits/') || path.startsWith('/history')) && !headers.has('X-Finspect-Account')) {
     const accountToken = sessionStorage.getItem('finspect-account-token')
     if (accountToken) headers.set('X-Finspect-Account', accountToken)
   }
   const response = await fetch('/api/v1' + path, { ...init, headers, cache: 'no-store' })
   if (!response.ok) {
     const error = await response.json().catch(() => ({})) as { code?: string }
+    if (error.code === 'authentication_required') {
+      window.dispatchEvent(new Event('finspect:auth-expired'))
+      throw new Error('Your sign-in session expired. Sign in again to continue.')
+    }
     if (path.startsWith('/auth/') && response.status === 400) {
       throw new Error(path.includes('password-reset') ? 'The recovery code is invalid or expired, or the new password does not meet the requirements.' : 'Check the name, email, and password fields, then try again.')
     }
@@ -114,7 +132,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
       401: 'Email or password was not accepted. Check your details and try again.',
       409: 'That email is already registered. Sign in or use another email.',
     }
-    throw new Error(error.code === 'authentication_required' ? 'Sign in to create or open an audit.' : error.code === 'unsupported_header' ? 'The CSV header does not match a supported profile.' :
+    throw new Error(error.code === 'authentication_required' ? 'Your sign-in session expired. Sign in again to continue.' : error.code === 'history_unavailable' ? 'That saved analysis was not found or has been deleted.' : error.code === 'unsupported_header' ? 'The CSV header does not match a supported profile.' :
       error.code === 'invalid_registration' ? 'Enter a name, a valid email, and a password with at least 12 characters.' :
       error.code === 'invalid_profile' ? 'Enter a name and a valid email address.' :
       messages[response.status] ?? 'The service could not complete this request. Try again.')
@@ -123,17 +141,56 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>
 }
 
+function WorkspaceHelp({ onTour, onHide }: { onTour: () => void; onHide: () => void }) {
+  return <div className="workspace-help" role="group" aria-label="Workspace help">
+    <button type="button" className="help-tour" aria-label="Open the FinSpect quick tour" onClick={onTour}>
+      <span aria-hidden="true">?</span> Quick tour
+    </button>
+    <button type="button" className="help-support" popoverTarget="support-panel">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 14v-3a9 9 0 0 1 18 0v6a4 4 0 0 1-4 4h-4" />
+        <rect x="3" y="11" width="4" height="7" rx="2" /><rect x="17" y="11" width="4" height="7" rx="2" />
+      </svg>
+      Support
+    </button>
+    <section id="support-panel" popover="auto" aria-labelledby="support-title">
+      <header>
+        <h2 id="support-title">FinSpect support</h2>
+        <button type="button" popoverTarget="support-panel" popoverTargetAction="hide" aria-label="Close support">×</button>
+      </header>
+      <div className="help-contact">
+        <h3>Help desk</h3>
+        <a href={`mailto:${helpDeskEmail}`}>{helpDeskEmail}</a>
+      </div>
+      <h3>Can’t import a statement?</h3>
+      <p>Choose local mode on the home page. If it’s disabled, enable local imports on your FinSpect service and refresh.</p>
+      <h3>File won’t open?</h3>
+      <p>For a scanned or locked PDF, try a CSV export. If the columns don’t match, use Advanced CSV options to map them.</p>
+      <h3>Keep your data private</h3>
+      <p>Use sample data to reproduce problems. Never share statements, account numbers, passwords or recovery codes.</p>
+    </section>
+    <button type="button" className="help-hide" aria-label="Hide help until next sign-in" title="Hide help until next sign-in" onClick={onHide}>×</button>
+  </div>
+}
+
 function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [local, setLocal] = useState(false)
   const [analysisMode, setAnalysisMode] = useState<AnalysisMode>('SYNTHETIC')
   const [account, setAccount] = useState<AccountSession | null>(null)
   const [accountReady, setAccountReady] = useState(false)
-  const [accountOpen, setAccountOpen] = useState(false)
+  const historyDialog = useRef<HTMLDialogElement>(null)
+  const historyRequest = useRef<AbortController | null>(null)
   const [accountMode, setAccountMode] = useState<'LOGIN' | 'REGISTER' | 'FORGOT' | 'RESET'>('LOGIN')
   const [accountMessage, setAccountMessage] = useState('')
+  const [analysisHistory, setAnalysisHistory] = useState<HistorySummary[]>([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState('')
+  const [historyDetail, setHistoryDetail] = useState<{ summary: HistorySummary; audit: Audit } | null>(null)
+  const [historyDetailLoading, setHistoryDetailLoading] = useState(false)
   const [tutorial, setTutorial] = useState<TutorialView>(null)
   const [tutorialStep, setTutorialStep] = useState(0)
+  const [helpHidden, setHelpHidden] = useState(() => sessionStorage.getItem(helpHiddenKey) === '1')
   const [recoveryCode, setRecoveryCode] = useState('')
   const [resetEmail, setResetEmail] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -176,13 +233,17 @@ function App() {
   }, [watchDirectory, watchApiUrl, watchPollSeconds])
 
   async function wipeSession() {
-    if (!session || busy) return
+    if (!session || !account || busy) return
     setBusy(true)
     try {
       const response = await fetch(`/api/v1/audits/${session.audit.id}`, {
-        method: 'DELETE', headers: { Authorization: `Bearer ${session.token}` }, cache: 'no-store',
+        method: 'DELETE', headers: { Authorization: `Bearer ${session.token}`, 'X-Finspect-Account': account.token }, cache: 'no-store',
       })
-      if (!response.ok && response.status !== 404) throw new Error('Could not wipe the active audit.')
+      if (!response.ok && response.status !== 404) {
+        const result = await response.json().catch(() => ({})) as { code?: string }
+        if (result.code === 'authentication_required') window.dispatchEvent(new Event('finspect:auth-expired'))
+        throw new Error(result.code === 'authentication_required' ? 'Your sign-in session expired. Sign in again, then retry.' : 'Could not wipe the active audit. Please try again.')
+      }
       setSession(null)
       setError('')
     } catch (cause) {
@@ -320,6 +381,22 @@ function App() {
   }, [])
 
   useEffect(() => {
+    if (!account) {
+      setAnalysisHistory([])
+      setHistoryDetail(null)
+      return
+    }
+    let active = true
+    setHistoryLoading(true)
+    setHistoryError('')
+    api<HistorySummary[]>('/history', { headers: { Authorization: `Bearer ${account.token}` } })
+      .then(items => { if (active) setAnalysisHistory(items) })
+      .catch(cause => { if (active) setHistoryError(cause instanceof Error ? cause.message : 'Analysis history could not be loaded.') })
+      .finally(() => { if (active) setHistoryLoading(false) })
+    return () => { active = false }
+  }, [account?.token, audit])
+
+  useEffect(() => {
     const token = sessionStorage.getItem('finspect-account-token')
     if (!token) { setAccountReady(true); return }
     api<AccountProfile>('/auth/profile', { headers: { Authorization: `Bearer ${token}` } })
@@ -330,6 +407,21 @@ function App() {
       })
       .catch(() => sessionStorage.removeItem('finspect-account-token'))
       .finally(() => setAccountReady(true))
+  }, [])
+
+  useEffect(() => {
+    const expireAccountSession = () => {
+      sessionStorage.removeItem('finspect-account-token')
+      setAccount(null)
+      setSession(null)
+      setAccountMode('LOGIN')
+      setTutorial(null)
+      setAnalysisHistory([])
+      setHistoryDetail(null)
+      setAccountMessage('Your sign-in session expired. Please sign in again.')
+    }
+    window.addEventListener('finspect:auth-expired', expireAccountSession)
+    return () => window.removeEventListener('finspect:auth-expired', expireAccountSession)
   }, [])
 
   useEffect(() => {
@@ -375,8 +467,8 @@ function App() {
         : { name: fields.get('name'), email: fields.get('email'), password: fields.get('password') }
       const result = await api<AccountSession>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       sessionStorage.setItem('finspect-account-token', result.token)
+      changeHelpVisibility(false)
       setAccount(result)
-      setAccountOpen(false)
       setSession(null)
       if (localStorage.getItem(tutorialStorageKey(result.profile.email)) !== 'done') setTutorial('WELCOME')
       setAccountMessage('')
@@ -394,10 +486,13 @@ function App() {
         method: 'PUT', headers: { Authorization: `Bearer ${account.token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: fields.get('name'), email: fields.get('email') }),
       })
+      if (sessionStorage.getItem('finspect-account-token') !== account.token) return
       setAccount({ token: account.token, profile })
       setAccountMessage('Profile saved.')
     } catch (cause) {
-      setAccountMessage(cause instanceof Error ? cause.message : 'Profile could not be saved.')
+      if (sessionStorage.getItem('finspect-account-token') === account.token) {
+        setAccountMessage(cause instanceof Error ? cause.message : 'Profile could not be saved.')
+      }
     }
   }
 
@@ -409,11 +504,12 @@ function App() {
     setAccount(null)
     setSession(null)
     setTutorial(null)
-    setAccountOpen(false)
     setAccountMode('LOGIN')
     setRecoveryCode('')
     setResetEmail('')
     setShowPassword(false)
+    setAnalysisHistory([])
+    setHistoryDetail(null)
     setAccountMessage('Signed out.')
   }
 
@@ -448,10 +544,58 @@ function App() {
     })
   }
 
+  function changeHelpVisibility(hidden: boolean) {
+    if (hidden) sessionStorage.setItem(helpHiddenKey, '1')
+    else sessionStorage.removeItem(helpHiddenKey)
+    setHelpHidden(hidden)
+  }
+
   function completeTutorial() {
     if (account) localStorage.setItem(tutorialStorageKey(account.profile.email), 'done')
     setTutorial(null)
     setTutorialStep(0)
+  }
+
+  async function openHistory(item: HistorySummary) {
+    if (!account) return
+    const request = new AbortController()
+    historyRequest.current = request
+    setHistoryDetailLoading(true)
+    setHistoryError('')
+    try {
+      const saved = await api<Audit>(`/history/${item.id}`, { signal: request.signal, headers: { Authorization: `Bearer ${account.token}` } })
+      if (!request.signal.aborted && historyDialog.current?.open) setHistoryDetail({ summary: item, audit: saved })
+    } catch (cause) {
+      if (!request.signal.aborted) setHistoryError(cause instanceof Error ? cause.message : 'Saved analysis could not be opened.')
+    } finally {
+      if (historyRequest.current === request) {
+        historyRequest.current = null
+        setHistoryDetailLoading(false)
+      }
+    }
+  }
+
+  async function deleteHistory(item: HistorySummary) {
+    if (!account || !window.confirm('Delete this saved analysis from your local history?')) return
+    try {
+      await api<void>(`/history/${item.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${account.token}` } })
+      setAnalysisHistory(items => items.filter(existing => existing.id !== item.id))
+      setHistoryDetail(current => current?.summary.id === item.id ? null : current)
+      setHistoryError('')
+    } catch (cause) {
+      setHistoryError(cause instanceof Error ? cause.message : 'Saved analysis could not be deleted.')
+    }
+  }
+
+  function goHome(event: ReactMouseEvent<HTMLAnchorElement>) {
+    event.preventDefault()
+    setSession(null)
+    setHistoryDetail(null)
+    setAnalysisMode('SYNTHETIC')
+    setError('')
+    setHistoryError('')
+    window.history.replaceState(null, '', '#home')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   async function recordVerifiedRecovery(findingId: string, creditId: string, amount: string) {
@@ -600,7 +744,7 @@ function App() {
   if (!accountReady) return <main className="auth-loading" aria-live="polite">Opening your private FinSpect workspace…</main>
 
   if (!account) return <div className="auth-shell">
-    <header className="auth-topbar"><a className="brand" href="#home"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span> FinSpect</a><span className="auth-private">Clarity for every recurring charge</span></header>
+    <header className="auth-topbar"><a className="brand brand-lockup" href="#home"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-copy"><strong>FinSpect</strong><small>Understand spending. Spot patterns.</small></span></a></header>
     <main className="auth-layout">
       <section className="auth-story" aria-labelledby="auth-welcome">
         <p className="section-label">Your money, clearly understood</p>
@@ -631,45 +775,31 @@ function App() {
         <p className="auth-footnote">Your account is stored in the local FinSpect database. Statement review stays on your computer.</p>
       </section>
     </main>
-    <footer className="auth-footer"><span>FinSpect · Local statement analysis</span><span>Sample data and your own statement workflow are available after sign in.</span></footer>
+    <footer className="auth-footer"><span>© {new Date().getFullYear()} FinSpect</span><span>{footerTagline}</span></footer>
   </div>
 
   return <div className="shell" id="home">
     <header className="topbar">
-      <a className="brand" href="#home"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span> FinSpect</a>
-      {audit ? <nav className="icon-nav" aria-label="Audit pages">
-        <a href="#overview" aria-label="Overview" title="Overview">⌂</a><a href="#activity" aria-label="Transactions" title="Transactions">↕</a>
-        <a href="#findings" aria-label="Findings" title="Findings">◇</a><a href="#mandates" aria-label="UPI mandate watch" title="UPI mandate watch">◉</a>
-        <a href="#settings" aria-label="Settings" title="Settings">⚙</a><a href="#automation" aria-label="Automatic loading" title="Automatic loading">⟳</a>
-      </nav> : <div className="top-controls" role="group" aria-label="Choose analysis mode">
-        <button type="button" className={analysisMode === 'SYNTHETIC' ? 'mode-icon selected' : 'mode-icon'} aria-label="Synthetic demo" title="Synthetic demo" aria-pressed={analysisMode === 'SYNTHETIC'} onClick={() => setAnalysisMode('SYNTHETIC')}>▤</button>
-        <button type="button" className={analysisMode === 'LOCAL' ? 'mode-icon selected' : 'mode-icon'} aria-label="Analyze my statement locally" title="Analyze my statement locally" aria-pressed={analysisMode === 'LOCAL'} disabled={!local} onClick={() => setAnalysisMode('LOCAL')}>⇧</button>
-      </div>}
-      <span className="privacy-label">{analysisMode === 'LOCAL' ? 'Local' : 'Demo'}</span>
-      <button type="button" className="mode-icon tour-toggle" aria-label="Open the FinSpect quick tour" title="Quick tour" onClick={() => { setTutorial('WELCOME'); setTutorialStep(0) }}>?</button>
-      <button type="button" className="mode-icon account-toggle" aria-label={`Account settings for ${account.profile.name}`} title={`${account.profile.name} · Account settings`} aria-expanded={accountOpen} onClick={() => { setAccountOpen(open => !open); setAccountMessage('') }}><span className="account-avatar" aria-hidden="true">{account.profile.name.trim().split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()}</span></button>
+      <a className="brand brand-lockup" href="#home" onClick={goHome} aria-label="FinSpect home"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-copy"><strong>FinSpect</strong><small>Understand spending. Spot patterns.</small></span></a>
+      <div className="top-controls">
+        {audit ? <><span className="privacy-label">{analysisMode === 'LOCAL' ? 'Local' : 'Demo'}</span><AuditMenu /></> :
+          <div className="mode-selector" role="group" aria-label="Choose analysis mode">
+            <button type="button" aria-label="Synthetic demo" title="Synthetic demo" aria-pressed={analysisMode === 'SYNTHETIC'} onClick={() => setAnalysisMode('SYNTHETIC')}>
+              <Icon name="demo" size={17} /><span>Demo</span>
+            </button>
+            <button type="button" aria-label="Analyze my statement locally" title="Analyze my statement locally" aria-pressed={analysisMode === 'LOCAL'} disabled={!local} onClick={() => setAnalysisMode('LOCAL')}>
+              <Icon name="local" size={17} /><span>Local</span>
+            </button>
+          </div>}
+        <WorkspaceMenu profile={account.profile} savedCount={historyLoading || historyError ? null : analysisHistory.length} message={accountMessage} helpHidden={helpHidden}
+          onOpen={() => setAccountMessage('')} onSave={saveProfile} onLogout={logout}
+          onHelp={() => changeHelpVisibility(!helpHidden)} onHistory={() => historyDialog.current?.showModal()} />
+      </div>
     </header>
-    {accountOpen && <section className="account-panel panel" aria-labelledby="account-title">
-      <div className="section-title-row"><div><p className="section-label">Account settings</p><h2 id="account-title">{account ? 'Your profile' : accountMode === 'LOGIN' ? 'Sign in' : 'Create account'}</h2></div><button className="quiet-button" type="button" onClick={() => setAccountOpen(false)}>Close</button></div>
-      {account ? <>
-        <form onSubmit={saveProfile} className="account-form"><label>Name <input name="name" maxLength={80} defaultValue={account.profile.name} required /></label><label>Email <input name="email" type="email" defaultValue={account.profile.email} required /></label><button className="secondary">Save profile</button></form>
-        <button className="quiet-button" type="button" onClick={() => void logout()}>Log out</button>
-      </> : <>
-        <div className="account-switch"><button type="button" className={accountMode === 'LOGIN' ? 'selected' : ''} onClick={() => setAccountMode('LOGIN')}>Log in</button><button type="button" className={accountMode === 'REGISTER' ? 'selected' : ''} onClick={() => setAccountMode('REGISTER')}>Register</button></div>
-        <form onSubmit={submitAccount} className="account-form">
-          {accountMode === 'REGISTER' && <label>Name <input name="name" autoComplete="name" maxLength={80} required /></label>}
-          <label>Email <input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
-          <label>Password <input name="password" type="password" autoComplete={accountMode === 'LOGIN' ? 'current-password' : 'new-password'} minLength={accountMode === 'REGISTER' ? 12 : 1} maxLength={128} required /></label>
-          {accountMode === 'REGISTER' && <p className="muted">Use at least 12 characters. Demo mode stays available without an account.</p>}
-          <button className="secondary">{accountMode === 'LOGIN' ? 'Log in' : 'Create account'}</button>
-        </form>
-      </>}
-      {accountMessage && <p className="account-message" role="status">{accountMessage}</p>}
-      <p className="muted account-note">Profile data is saved in the local H2 database. Login sessions reset when the backend restarts.</p>
-    </section>}
+    {!helpHidden && !tutorial && <WorkspaceHelp onTour={() => { setTutorial('WELCOME'); setTutorialStep(0) }} onHide={() => changeHelpVisibility(true)} />}
     {tutorial && <div className="tutorial-backdrop">
       <section className="tutorial-dialog" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
-        <button className="tutorial-close" type="button" aria-label="Skip tutorial" title="Skip tutorial" onClick={completeTutorial}>×</button>
+        <button autoFocus className="tutorial-close" type="button" aria-label="Skip tutorial" title="Skip tutorial" onClick={completeTutorial}>×</button>
         {tutorial === 'WELCOME' ? <>
           <span className="tutorial-icon" aria-hidden="true">✦</span>
           <p className="section-label">A quick introduction</p>
@@ -681,6 +811,12 @@ function App() {
           <p className="section-label">{tutorialSteps[tutorialStep].label}</p>
           <h2 id="tutorial-title">{tutorialSteps[tutorialStep].title}</h2>
           <p className="tutorial-copy">{tutorialSteps[tutorialStep].body}</p>
+          <div className="tutorial-icon-grid" aria-label="FinSpect controls explained">
+            {tutorialSteps[tutorialStep].icons.map(item => <article className="tutorial-icon-card" key={item.title}>
+              <span className={item.title === 'Profile' ? 'tutorial-symbol profile-symbol' : 'tutorial-symbol'} aria-hidden="true">{item.title === 'Profile' ? initials(account.profile.name) : item.symbol}</span>
+              <div><h3>{item.title}</h3><p>{item.detail}</p></div>
+            </article>)}
+          </div>
           <div className="tutorial-progress" aria-label={`Step ${tutorialStep + 1} of ${tutorialSteps.length}`}>
             {tutorialSteps.map((step, index) => <span key={step.label} className={index === tutorialStep ? 'current' : index < tutorialStep ? 'done' : ''} />)}
           </div>
@@ -926,7 +1062,44 @@ function App() {
       </div>
     </section>
     </main>
-    <footer><a href="#home">FinSpect</a><span>{local ? 'Local statement analysis' : 'Sample data only'}</span></footer>
+    <dialog className="analysis-history" id="analysis-history" aria-labelledby="analysis-history-title" ref={historyDialog}
+      onClose={() => { historyRequest.current?.abort(); setHistoryDetail(null) }}
+      onClick={event => { if (event.target === event.currentTarget && event.clientX < event.currentTarget.getBoundingClientRect().left) event.currentTarget.close() }}>
+      <header className="history-header">
+        <div className="history-title"><Icon name="history" size={24} /><h2 id="analysis-history-title">Analysis history</h2></div>
+        <button type="button" className="corner-close" aria-label="Close history" onClick={() => historyDialog.current?.close()}><Icon name="close" /></button>
+      </header>
+      <div className="history-content" key={historyDetail?.summary.id ?? 'list'}>
+      {!historyDetail && !historyLoading && !historyError && <p className="history-intro">{analysisHistory.length} saved {analysisHistory.length === 1 ? 'review' : 'reviews'} · Stored locally</p>}
+      {historyError && <p className="error" role="alert">{historyError}</p>}
+      {historyLoading && <p className="muted" role="status">Loading your saved analyses…</p>}
+      {historyDetail ? <div className="history-detail">
+        <div className="history-detail-heading"><div><p className="section-label">Saved analysis</p><h3>{historyDetail.summary.from ? `${date(historyDetail.summary.from)} – ${date(historyDetail.summary.through ?? historyDetail.summary.from)}` : 'Statement review'}</h3><p className="muted">Saved {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(historyDetail.summary.updatedAt))}</p></div><div className="history-detail-actions"><button className="quiet-button" type="button" onClick={() => setHistoryDetail(null)}>← All analyses</button><button className="quiet-button history-delete" type="button" onClick={() => void deleteHistory(historyDetail.summary)}>Delete saved analysis</button></div></div>
+        <dl className="history-stats"><div><dt>Transactions</dt><dd>{historyDetail.audit.accepted}</dd></div><div><dt>Imports</dt><dd>{historyDetail.audit.importCount}</dd></div><div><dt>Findings</dt><dd>{historyDetail.audit.findings.length}</dd></div><div><dt>Recurring patterns</dt><dd>{historyDetail.audit.series.length}</dd></div></dl>
+        <div className="history-detail-grid">
+          <section className="history-subsection"><h3>Findings</h3>{historyDetail.audit.findings.length ? historyDetail.audit.findings.map(finding => <article className="history-finding" key={finding.id}><div><strong>{finding.merchant}</strong><span className="status-chip">{statusLabels[historyDetail.audit.statuses[finding.id] ?? 'POTENTIAL'] ?? 'Potential'}</span></div><p>{labels[finding.rule] ?? finding.rule} · {money(finding.amount, finding.currency)}</p><p className="muted">{finding.explanation}</p><small>{finding.sources.length} linked transaction {finding.sources.length === 1 ? 'row' : 'rows'}</small></article>) : <p className="empty">No findings were recorded for this analysis.</p>}</section>
+          <section className="history-subsection"><h3>Transaction rows</h3><div className="table-wrap"><table className="activity-table"><thead><tr><th>Date</th><th>Merchant</th><th>Direction</th><th>Amount</th></tr></thead><tbody>{historyDetail.audit.sources.slice(0, 30).map(source => <tr key={source.id}><td>{date(source.date)}</td><td>{source.merchant}</td><td>{source.direction === 'DEBIT' ? 'Debit' : 'Credit'}</td><td className="amount-cell">{money(source.amount, source.currency)}</td></tr>)}</tbody></table></div>{historyDetail.audit.sources.length > 30 && <p className="muted">Showing 30 of {historyDetail.audit.sources.length} transaction rows.</p>}</section>
+        </div>
+      </div> : <>
+        {!historyLoading && !historyError && analysisHistory.length === 0 ? <div className="history-empty">
+          <Icon name="history" size={30} /><strong>No saved analyses yet</strong>
+          <p>Load the sample or analyze a statement to see your first review here.</p>
+        </div> : <div className="history-list">{analysisHistory.map(item => <article className="history-item" key={item.id}>
+          <div className="history-item-copy">
+            <strong>{item.from ? `${date(item.from)} – ${date(item.through ?? item.from)}` : 'Statement review'}</strong>
+            <span>Saved {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(item.updatedAt))}</span>
+            <span>{item.accepted} {item.accepted === 1 ? 'transaction' : 'transactions'} · {item.importCount} {item.importCount === 1 ? 'import' : 'imports'} · {item.findingCount} {item.findingCount === 1 ? 'finding' : 'findings'}</span>
+          </div>
+          <div className="history-item-actions">
+            <button className="secondary" type="button" disabled={historyDetailLoading} onClick={() => void openHistory(item)}>View analysis <Icon name="right" size={14} /></button>
+            <button className="quiet-button history-delete" type="button" disabled={historyDetailLoading} onClick={() => void deleteHistory(item)}>Delete</button>
+          </div>
+        </article>)}</div>}
+        {historyDetailLoading && <p className="muted" role="status">Opening analysis…</p>}
+      </>}
+      </div>
+    </dialog>
+    <footer className="app-footer"><span>© {new Date().getFullYear()} FinSpect</span><span>{local ? footerTagline : 'Sample data only'}</span></footer>
   </div>
 }
 

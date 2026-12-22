@@ -3,7 +3,7 @@
 ## Overview
 
 A local audit can combine up to ten explicit CSV/prototype-PDF imports. Each source and warning carries its statement number. Generic mapped CSV input remains local-only and requires explicit field choices.
-React/Vite UI → Spring Boot REST API → independent Java financial engine. Account profiles and salted password hashes persist in file-backed H2; live login sessions and recovery codes remain in API memory. Parsed audit rows live in the API's bounded in-memory store behind per-audit bearer capabilities. Case decisions and user-entered cancellation/refund terms persist in browser IndexedDB as case fields plus opaque SHA-256 digests; raw statement files and merchant descriptions are not stored there. All public-demo inputs are synthetic. Private CSV/PDF import requires loopback binding and explicit opt-in. PDF includes two synthetic prototypes and a constrained columnar text-table profile; none are verified issuer formats. See [implementation limits](03-build/implementation.md) for deferred scope.
+React/Vite UI → Spring Boot REST API → independent Java financial engine. Account profiles, salted password hashes, and account-scoped parsed analysis history persist in file-backed H2; live login sessions, recovery codes, and active audit state remain in API memory. Saved history snapshots contain normalized merchants, transaction dates and amounts, findings, and review statuses; uploaded files and raw descriptions are not retained in H2. Case decisions and user-entered cancellation/refund terms persist in browser IndexedDB as case fields plus opaque SHA-256 digests. All public-demo inputs are synthetic. Private CSV/PDF import requires loopback binding and explicit opt-in. PDF includes two synthetic prototypes and a constrained columnar text-table profile; none are verified issuer formats. See [implementation limits](03-build/implementation.md) for deferred scope.
 
 ```mermaid
 flowchart TD
@@ -16,7 +16,7 @@ flowchart TD
     R --> X[Anomaly rules]
     X --> E[Evidence backed findings]
     E --> U
-    A --> DB[H2 account store]
+    A --> DB[H2 accounts and analysis history]
     A --> C[Expiring in-memory audit state]
     U --> L[Browser IndexedDB case history]
     A --> O[Metrics / health / safe logs]
