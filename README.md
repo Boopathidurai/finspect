@@ -92,3 +92,6 @@ The watcher accepts only a loopback API, monitors new or changed CSV files up to
 ## Project status
 
 See [the PRD](docs/PRD.md), [architecture](docs/ARCHITECTURE.md), [test report](docs/04-test/report.md), and [submission checklist](docs/09-final-audit.md). The [local evidence record](evidence/STAGES_01_09_LOCAL.md) lists the commands run and the remaining verification gaps.
+# Render sample demo
+
+Create one Docker Web Service from the repository root on branch `main`. Set Dockerfile Path to `./Dockerfile.render`, select Free compute, and use `/actuator/health` as the health check. The image includes the website and API, reads Render's assigned port, and supplies its own environment defaults. Leave Root Directory blank. Open the service URL, register with fictional details and a disposable password, then select **Load sample statement**. The hosted demo disables statement uploads and local password recovery. Accounts and saved reviews are temporary.

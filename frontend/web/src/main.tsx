@@ -767,7 +767,9 @@ function App() {
           {accountMode === 'REGISTER' && <label>Confirm password<input name="confirmPassword" type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength={12} maxLength={128} placeholder="Enter it again" required /></label>}
           {accountMode === 'FORGOT' && <p className="recovery-info">FinSpect is running locally and does not send email. It will show a 10 minute recovery code on this screen.</p>}
           {accountMode === 'RESET' && <p className="recovery-code">Your local recovery code: <strong>{recoveryCode}</strong></p>}
-          {accountMode === 'LOGIN' && <div className="auth-options"><span>Session expires after 12 hours</span><button type="button" className="text-button" onClick={() => { setAccountMode('FORGOT'); setAccountMessage('') }}>Forgot password?</button></div>}
+          {import.meta.env.MODE === 'hosted'
+            ? <p className="recovery-info">Sample demo. Use a fictional email and a disposable password. Accounts and saved reviews expire when the service restarts.</p>
+            : accountMode === 'LOGIN' && <div className="auth-options"><span>Session expires after 12 hours</span><button type="button" className="text-button" onClick={() => { setAccountMode('FORGOT'); setAccountMessage('') }}>Forgot password?</button></div>}
           <button className="auth-submit" type="submit">{accountMode === 'LOGIN' ? 'Sign in' : accountMode === 'REGISTER' ? 'Create account' : accountMode === 'FORGOT' ? 'Create recovery code' : 'Reset password'}<span aria-hidden="true">→</span></button>
         </form>
         {accountMessage && <p className="account-message" role="status">{accountMessage}</p>}

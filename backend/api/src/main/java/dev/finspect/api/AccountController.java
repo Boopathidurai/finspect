@@ -21,9 +21,12 @@ public class AccountController {
     public record RecoveryConfirm(String email, String code, String newPassword) {}
 
     private final LocalAccounts accounts;
+    private final boolean localRecovery;
 
-    public AccountController(LocalAccounts accounts) {
+    public AccountController(LocalAccounts accounts,
+            @org.springframework.beans.factory.annotation.Value("${finspect.local-recovery:true}") boolean localRecovery) {
         this.accounts = accounts;
+        this.localRecovery = localRecovery;
     }
 
     @PostMapping("/register")
@@ -38,11 +41,13 @@ public class AccountController {
 
     @PostMapping("/password-reset/request")
     public ResponseEntity<LocalAccounts.ResetChallenge> requestPasswordReset(@RequestBody RecoveryRequest request) {
+        if (!localRecovery) return ResponseEntity.notFound().build();
         return privateResponse(accounts.requestPasswordReset(request.email()));
     }
 
     @PostMapping("/password-reset/confirm")
     public ResponseEntity<Void> confirmPasswordReset(@RequestBody RecoveryConfirm request) {
+        if (!localRecovery) return ResponseEntity.notFound().build();
         accounts.resetPassword(request.email(), request.code(), request.newPassword());
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
