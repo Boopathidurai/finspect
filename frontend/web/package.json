@@ -10,11 +10,14 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "papaparse": "^5.7.2",
+    "pdfjs-dist": "^6.5.438",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",
+    "@types/papaparse": "^5.5.3",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",

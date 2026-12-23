@@ -1,3 +1,5 @@
+import { DevicePanel } from './device-panel'
+const hostedDemo = import.meta.env.MODE === 'hosted'
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import type { FormEvent, MouseEvent as ReactMouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -163,7 +165,7 @@ function WorkspaceHelp({ onTour, onHide }: { onTour: () => void; onHide: () => v
         <a href={`mailto:${helpDeskEmail}`}>{helpDeskEmail}</a>
       </div>
       <h3>Can’t import a statement?</h3>
-      <p>Choose local mode on the home page. If it’s disabled, enable local imports on your FinSpect service and refresh.</p>
+      <p>{hostedDemo ? 'Choose Analyze my file on the home page. Use a CSV or a selectable-text PDF with labeled transaction columns.' : 'Choose local mode on the home page. If it’s disabled, enable local imports on your FinSpect service and refresh.'}</p>
       <h3>File won’t open?</h3>
       <p>For a scanned or locked PDF, try a CSV export. If the columns don’t match, use Advanced CSV options to map them.</p>
       <h3>Keep your data private</h3>
@@ -789,7 +791,7 @@ function App() {
             <button type="button" aria-label="Synthetic demo" title="Synthetic demo" aria-pressed={analysisMode === 'SYNTHETIC'} onClick={() => setAnalysisMode('SYNTHETIC')}>
               <Icon name="demo" size={17} /><span>Demo</span>
             </button>
-            <button type="button" aria-label="Analyze my statement locally" title="Analyze my statement locally" aria-pressed={analysisMode === 'LOCAL'} disabled={!local} onClick={() => setAnalysisMode('LOCAL')}>
+            <button type="button" aria-label="Analyze my statement locally" title="Analyze my statement locally" aria-pressed={analysisMode === 'LOCAL'} disabled={!local && !hostedDemo} onClick={() => setAnalysisMode('LOCAL')}>
               <Icon name="local" size={17} /><span>Local</span>
             </button>
           </div>}
@@ -835,18 +837,19 @@ function App() {
         <div className="hero-actions">
           {analysisMode === 'SYNTHETIC'
             ? <button className="primary" disabled={busy} onClick={() => void perform(() => api<Session>('/audits/sample', { method: 'POST' }))}>Load sample statement <span aria-hidden="true">↗</span></button>
-            : <a className="primary local-start" href="#upload">Choose statement file <span aria-hidden="true">↗</span></a>}
+            : <a className="primary local-start" href="#upload">Choose statement file <span aria-hidden="true">↗</span></a>}{hostedDemo && analysisMode === 'SYNTHETIC' && <a className="primary local-start" href="#upload" onClick={() => setAnalysisMode('LOCAL')}>Analyze my file</a>}
         </div>
       </div>
       {analysisMode === 'SYNTHETIC' ? <SamplePreview /> : <aside className="local-preview" aria-label="Local statement analysis">
         <span className="feature-kicker">Private local analysis</span>
         <h2>Your bank statement</h2>
-        <p>Upload a CSV or supported text PDF. Files are processed by the local FinSpect service.</p>
-        <p className="muted">For automatic CSV loading, open the refresh icon after starting an audit.</p>
+        <p>Upload a CSV or supported text PDF. {hostedDemo ? 'Your browser reads the file on this device.' : 'Files are processed by the local FinSpect service.'}</p>
+        {!hostedDemo && <p className="muted">For automatic CSV loading, open the refresh icon after starting an audit.</p>}
       </aside>}
     </section>}
-    {!audit && !local && <p className="local-mode-help">To enable statement files, run the API in explicit loopback import mode: <code>java -jar backend/api/target/api-0.1.0-SNAPSHOT.jar --finspect.local-import=true</code>, then open or refresh this page.</p>}
-    {local && analysisMode === 'LOCAL' && <section className="upload-panel" id="upload" aria-labelledby="upload-title">
+    {!audit && hostedDemo && analysisMode === 'LOCAL' && <DevicePanel />}
+    {!audit && !hostedDemo && !local && <p className="local-mode-help">To enable statement files, run the API in explicit loopback import mode: <code>java -jar backend/api/target/api-0.1.0-SNAPSHOT.jar --finspect.local-import=true</code>, then open or refresh this page.</p>}
+    {!hostedDemo && local && analysisMode === 'LOCAL' && <section className="upload-panel" id="upload" aria-labelledby="upload-title">
       <div><h2 id="upload-title">{session ? 'Add a statement to this audit' : 'Audit a statement'}</h2><p>Local only · up to 10 statements, each CSV or text PDF up to 1 MiB. PDFs: 10 pages max; no OCR. The columnar bank-table profile assumes INR; verify before relying on findings.</p></div>
       <form onSubmit={upload} className="upload-form">
         <label>Statement file <input type="file" accept=".csv,text/csv,.pdf,application/pdf" name="statement" required /></label>
@@ -1101,7 +1104,7 @@ function App() {
       </>}
       </div>
     </dialog>
-    <footer className="app-footer"><span>© {new Date().getFullYear()} FinSpect</span><span>{local ? footerTagline : 'Sample data only'}</span></footer>
+    <footer className="app-footer"><span>© {new Date().getFullYear()} FinSpect</span><span>{local || hostedDemo ? footerTagline : 'Sample data only'}</span></footer>
   </div>
 }
 
