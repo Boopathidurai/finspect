@@ -20,13 +20,19 @@ test('reads a synthetic CSV and PDF locally and clears each report', async ({ pa
   })
   const input = page.getByLabel('Choose CSV or PDF')
   for (const file of [
-    {name:'synthetic.csv', mimeType:'text/csv', buffer:Buffer.from('Date,Description,Amount,Currency\n2025-01-01,SyntheticMarker,-9.95,USD\n2025-02-01,SyntheticMarker,-9.95,USD')},
+    {name:'synthetic.csv', mimeType:'text/csv', buffer:Buffer.from('Date,Description,Amount,Currency\n2025-01-01,SyntheticMarker,-9.95,USD\n2025-02-01,SyntheticMarker,-9.95,USD\n2025-03-01,SyntheticMarker,-9.95,USD\n2025-04-01,SyntheticMarker,-14.95,USD\n2025-04-15,Other,-5,USD\n2025-04-15,Other,-5,USD')},
     {name:'synthetic.pdf', mimeType:'application/pdf', buffer:pdf},
   ]) {
     await input.setInputFiles(file)
     await expect(page.getByRole('heading',{name:'Statement report'})).toBeVisible()
-    await expect(page.locator('#upload table').first()).toContainText(file.name.endsWith('.csv') ? '19.90' : '9.95')
+    await expect(page.locator('#upload table').first()).toContainText(file.name.endsWith('.csv') ? '54.80' : '9.95')
     await expect(page.locator('#upload table').last()).toContainText('SyntheticMarker')
+    if (file.name.endsWith('.csv')) {
+      await expect(page.getByRole('heading',{name:'Potential billing anomalies (2)'})).toBeVisible()
+      await expect(page.getByText('Possible price increase',{exact:true})).toBeVisible()
+      await expect(page.getByText('Repeated statement rows',{exact:true})).toBeVisible()
+      await expect(page.getByRole('heading',{name:'Recurring patterns (1)'})).toBeVisible()
+    } else await expect(page.getByRole('heading',{name:'Potential billing anomalies (0)'})).toBeVisible()
     await page.getByRole('button',{name:'Clear report'}).click()
     await expect(page.getByRole('heading',{name:'Statement report'})).toHaveCount(0)
   }

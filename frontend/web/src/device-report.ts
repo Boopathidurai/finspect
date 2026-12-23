@@ -2,7 +2,66 @@ import Papa from 'papaparse'
 
 const currencies = new Set(Intl.supportedValuesOf('currency'))
 type Entry = { row: number; date: string; merchant: string; amount: string; direction: 'Debit' | 'Credit'; currency: string }
-export type Report = { entries: Entry[]; totals: [string, string, string][]; repeats: [string, number[]][]; skipped: number }
+type Observation = { title: string; merchant: string; explanation: string; rule: string; rows: number[] }
+export type Report = { entries: Entry[]; totals: [string, string, string][]; repeats: [string, number[]][]; skipped: number; findings: Observation[]; recurring: Observation[]; undated: number }
+
+function calendarDate(text: string, order: string) {
+  const parts = text.split(/[-/. ]/)
+  let year: number, month: number, day: number
+  if (parts[0].length === 4) [year,month,day] = parts.map(Number)
+  else {
+    year = Number(parts[2])
+    const named = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(parts[1].toLowerCase()) + 1
+    if (named) { month = named; day = Number(parts[0]) }
+    else if (order === 'DMY') [day,month] = parts.map(Number)
+    else if (order === 'MDY') [month,day] = parts.map(Number)
+    else return null
+  }
+  const date = new Date(Date.UTC(year,month-1,day))
+  return year >= 1900 && date.getUTCFullYear() === year && date.getUTCMonth() === month-1 && date.getUTCDate() === day ? date : null
+}
+
+function inspect(group: {entry: Entry; date: Date; reference: string}[], findings: Observation[], recurring: Observation[]) {
+  group.sort((a,b) => +a.date - +b.date || a.entry.row-b.entry.row)
+  const sameDay = new Map<string, typeof group>()
+  for (const item of group) {
+    const key = item.date.toISOString() + '/' + item.entry.amount
+    const matches = sameDay.get(key) ?? []
+    matches.push(item)
+    sameDay.set(key,matches)
+  }
+  for (const matches of sameDay.values()) {
+    if (matches.length < 2) continue
+    const { merchant, currency, amount } = matches[0].entry
+    const refs = matches.map(x => x.reference)
+    const distinct = refs.every(Boolean) && new Set(refs).size === refs.length
+    findings.push({title: distinct ? 'Possible duplicate charge' : 'Repeated statement rows', rule:'DEVICE-02', merchant,
+      explanation: `${matches.length} debits of ${currency} ${amount} on the same date. ${distinct ? 'References differ. Check whether these were separate purchases.' : 'Missing or shared references make duplicate records indistinguishable from separate charges.'}`,
+      rows: matches.map(x => x.entry.row) })
+  }
+  let run: typeof group = []
+  function finish() {
+    if (run.length < 3) return
+    const { merchant, currency } = run[0].entry
+    recurring.push({title:'Possible monthly charge', rule:'DEVICE-03', merchant, explanation:`${run.length} consecutive months with a debit near the same calendar day in ${currency}. Timing alone cannot confirm a subscription.`,rows:run.map(x => x.entry.row)})
+    for (let i=3; i<run.length; i++) {
+      const baseline = run.slice(i-3,i).map(x => units(x.entry.amount)).sort((a,b) => a<b ? -1 : a>b ? 1 : 0)[1]
+      const current = units(run[i].entry.amount)
+      if (current * 100n <= baseline * 110n) continue
+      findings.push({title:'Possible price increase', rule:'DEVICE-04', merchant, explanation:`Debit rose from a three-charge median of ${currency} ${decimal(baseline)} to ${currency} ${decimal(current)} (+${currency} ${decimal(current-baseline)}). This exceeds the 10% review threshold. Usage or plan changes can also explain it.`, rows:run.slice(i-3,i+1).map(x=>x.entry.row)})
+    }
+  }
+  for (const item of group) {
+    if (run.length) {
+      const prev = run[run.length-1].date
+      const expectedDay = Math.min(run[0].date.getUTCDate(), new Date(Date.UTC(item.date.getUTCFullYear(),item.date.getUTCMonth()+1,0)).getUTCDate())
+      const months = (item.date.getUTCFullYear()-prev.getUTCFullYear())*12 + item.date.getUTCMonth()-prev.getUTCMonth()
+      if (months !== 1 || Math.abs(item.date.getUTCDate()-expectedDay)>3) { finish(); run=[] }
+    }
+    run.push(item)
+  }
+  finish()
+}
 
 function units(value: string) {
   const match = /^([+-]?)(\d{1,16}|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.(\d{1,4}))?$/.exec(value)
@@ -13,7 +72,10 @@ function decimal(value: bigint) {
   return (value / 10000n).toString() + '.' + (value % 10000n).toString().padStart(4, '0').replace(/0{1,2}$/, '')
 }
 
-export function summarize(table: string[][], fallback: string): Report {
+export function summarize(table: string[][], fallback: string, order = ''): Report {
+  const groups = new Map<string, Parameters<typeof inspect>[0]>()
+  const findings: Observation[] = [], recurring: Observation[] = []
+  let undated = 0, referenceColumn = -1
   const entries: Entry[] = []
   const totals = new Map<string, [bigint, bigint]>()
   const repeats = new Map<string, number[]>()
@@ -27,6 +89,7 @@ export function summarize(table: string[][], fallback: string): Report {
     const date = col('date', 'posted', 'day', 'transaction date', 'trans date')
     const merchant = col('description', 'merchant', 'payee', 'narration', 'particulars')
     if (date >= 0 && merchant >= 0) {
+      referenceColumn = col('reference','id','txn','transaction id')
       columns = { date, merchant, currency: col('currency','ccy','iso'), amount: col('amount','value','total'), debit: col('debit','withdrawal','withdrawals','withdraws'), credit: col('credit','deposit','deposits'), account: col('account','wallet','card') }
       return
     }
@@ -51,6 +114,14 @@ export function summarize(table: string[][], fallback: string): Report {
       const entry: Entry = { row: i + 1, date: fields[c.date], merchant: fields[c.merchant], amount: decimal(magnitude), currency, direction: isDebit ? 'Debit' : 'Credit' }
       entries.push(entry)
       if (isDebit) {
+        const calendar = calendarDate(entry.date, order)
+        if (!calendar) undated++
+        else if (!/\b(transfer|reversal|refund|paypal|razorpay|paytm|billdesk)\b/i.test(entry.merchant)) {
+          const identity = JSON.stringify([entry.merchant, currency, fields[c.account] ?? ''])
+          const history = groups.get(identity) ?? []
+          history.push({entry, date:calendar, reference:fields[referenceColumn] ?? ''})
+          groups.set(identity, history)
+        }
         const key = JSON.stringify([entry.merchant, currency, entry.amount, fields[c.account] ?? ''])
         const group = repeats.get(key) ?? []
         group.push(entry.row)
@@ -59,21 +130,22 @@ export function summarize(table: string[][], fallback: string): Report {
     } catch { skipped++ }
   })
   if (!entries.length) throw new Error('No supported transaction rows found. Check the format and currency, or try a CSV export.')
-  return { entries, skipped, totals: [...totals].map(([ccy, [d,c]]) => [ccy, decimal(d), decimal(c)]), repeats: [...repeats].filter(([,rows]) => rows.length >= 2).map(([key,rows]) => [JSON.parse(key).slice(0,3).join(' · '),rows]) }
+  for (const group of groups.values()) inspect(group, findings, recurring)
+  return { entries, skipped, findings, recurring, undated, totals: [...totals].map(([ccy, [d,c]]) => [ccy, decimal(d), decimal(c)]), repeats: [...repeats].filter(([,rows]) => rows.length >= 2).map(([key,rows]) => [JSON.parse(key).slice(0,3).join(' · '),rows]) }
 }
 
-export async function readStatement(file: File, currency: string): Promise<Report> {
+export async function readStatement(file: File, currency: string, order = ''): Promise<Report> {
   if (!file.size || file.size > 1048576) throw new Error('Choose a nonempty file up to 1 MiB.')
   const data = new Uint8Array(await file.arrayBuffer())
   const pdf = new TextDecoder().decode(data.slice(0,5)) === '%PDF-'
   if (pdf && /\.pdf$/i.test(file.name)) {
     const { pdfTable } = await import('./device-pdf')
-    return summarize(await pdfTable(data), currency)
+    return summarize(await pdfTable(data), currency, order)
   }
   if (pdf || !/\.csv$/i.test(file.name) || data.includes(0)) throw new Error('Choose a UTF-8 CSV or a supported text PDF.')
   let csv: string
   try { csv = new TextDecoder('utf-8', { fatal: true }).decode(data) } catch { throw new Error('Save the CSV as UTF-8 and try again.') }
   const parsed = Papa.parse<string[]>(csv, { delimitersToGuess: [',',';','\t'], skipEmptyLines: false })
   if (parsed.errors.length) throw new Error('The CSV has an unreadable delimiter or quoted field.')
-  return summarize(parsed.data, currency)
+  return summarize(parsed.data, currency, order)
 }
