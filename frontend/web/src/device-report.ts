@@ -2,7 +2,7 @@ import Papa from 'papaparse'
 
 const currencies = new Set(Intl.supportedValuesOf('currency'))
 type Entry = { row: number; date: string; merchant: string; amount: string; direction: 'Debit' | 'Credit'; currency: string }
-type Observation = { title: string; merchant: string; explanation: string; rule: string; rows: number[] }
+type Observation = { title: string; merchant: string; explanation: string; rule: string; rows: number[]; difference?: string }
 export type Report = { entries: Entry[]; totals: [string, string, string][]; repeats: [string, number[]][]; skipped: number; findings: Observation[]; recurring: Observation[]; undated: number }
 
 function calendarDate(text: string, order: string) {
@@ -48,7 +48,7 @@ function inspect(group: {entry: Entry; date: Date; reference: string}[], finding
       const baseline = run.slice(i-3,i).map(x => units(x.entry.amount)).sort((a,b) => a<b ? -1 : a>b ? 1 : 0)[1]
       const current = units(run[i].entry.amount)
       if (current * 100n <= baseline * 110n) continue
-      findings.push({title:'Possible price increase', rule:'DEVICE-04', merchant, explanation:`Debit rose from a three-charge median of ${currency} ${decimal(baseline)} to ${currency} ${decimal(current)} (+${currency} ${decimal(current-baseline)}). This exceeds the 10% review threshold. Usage or plan changes can also explain it.`, rows:run.slice(i-3,i+1).map(x=>x.entry.row)})
+      findings.push({title:'Possible price increase', rule:'DEVICE-04', merchant, difference: '+' + currency + ' ' + decimal(current-baseline), explanation:`Debit rose from a three-charge median of ${currency} ${decimal(baseline)} to ${currency} ${decimal(current)} (+${currency} ${decimal(current-baseline)}). This exceeds the 10% review threshold. Usage or plan changes can also explain it.`, rows:run.slice(i-3,i+1).map(x=>x.entry.row)})
     }
   }
   for (const item of group) {

@@ -582,3 +582,11 @@ html:has(.analysis-history[open]) { overflow: hidden; }
   .history-header { padding: 1rem; }
 }
 @media (max-width: 460px) { .history-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.device-finding { border-inline-start: 4px solid var(--signal); background: var(--tint); padding: 1rem; }
+.device-finding[data-rule="DEVICE-04"] { --signal: #ad3648; --tint: #fff4f5; }
+.device-finding[data-rule="DEVICE-02"] { --signal: #a76009; --tint: #fff8eb; }
+.device-finding[data-rule="DEVICE-03"] { --signal: #4958a2; --tint: #f4f5ff; }
+.device-finding > div strong { color: var(--signal); font-size: 1rem; }
+.device-finding button { justify-self: start; }
+.device-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; margin-block: .85rem; }

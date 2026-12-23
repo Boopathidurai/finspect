@@ -847,7 +847,7 @@ function App() {
         {!hostedDemo && <p className="muted">For automatic CSV loading, open the refresh icon after starting an audit.</p>}
       </aside>}
     </section>}
-    {!audit && hostedDemo && analysisMode === 'LOCAL' && <DevicePanel />}
+    {!audit && hostedDemo && analysisMode === 'LOCAL' && <DevicePanel owner={account.profile.email} key={account.profile.email} />}
     {!audit && !hostedDemo && !local && <p className="local-mode-help">To enable statement files, run the API in explicit loopback import mode: <code>java -jar backend/api/target/api-0.1.0-SNAPSHOT.jar --finspect.local-import=true</code>, then open or refresh this page.</p>}
     {!hostedDemo && local && analysisMode === 'LOCAL' && <section className="upload-panel" id="upload" aria-labelledby="upload-title">
       <div><h2 id="upload-title">{session ? 'Add a statement to this audit' : 'Audit a statement'}</h2><p>Local only · up to 10 statements, each CSV or text PDF up to 1 MiB. PDFs: 10 pages max; no OCR. The columnar bank-table profile assumes INR; verify before relying on findings.</p></div>
