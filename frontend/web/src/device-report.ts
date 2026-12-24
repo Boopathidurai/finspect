@@ -5,6 +5,23 @@ type Entry = { row: number; date: string; merchant: string; amount: string; dire
 type Observation = { title: string; merchant: string; explanation: string; rule: string; rows: number[]; difference?: string }
 export type Report = { entries: Entry[]; totals: [string, string, string][]; repeats: [string, number[]][]; skipped: number; findings: Observation[]; recurring: Observation[]; undated: number }
 
+type Columns = { date: number; merchant: number; currency: number; debit: number; credit: number; amount: number; account: number; reference: number; headerCurrency?: string }
+const unsupportedHeader = 'Unsupported statement header. Include transaction date, description or narration, and debit/credit or signed amount columns.'
+
+function columnsFor(fields: string[]): Columns | undefined {
+  const headers = fields.map(value => value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim())
+  const col = (...names: string[]) => headers.findIndex(name => names.includes(name))
+  const date = col('date', 'posted', 'day', 'transaction date', 'trans date', 'txn date', 'posted date')
+  const merchant = col('description', 'merchant', 'payee', 'narration', 'particulars', 'particulars narration', 'narration particulars', 'details')
+  const debit = col('debit', 'withdrawal', 'withdrawals', 'withdraws', 'withdrawal dr', 'withdrawals dr', 'debit amount', 'withdrawal amount', 'dr')
+  const credit = col('credit', 'deposit', 'deposits', 'deposit cr', 'deposits cr', 'credit amount', 'deposit amount', 'cr')
+  const amount = col('amount', 'value', 'total')
+  if (date < 0 || merchant < 0 || (debit < 0 && credit < 0 && amount < 0)) return undefined
+  // A currency-qualified balance header identifies the statement currency; its values are never transaction amounts.
+  const headerCurrency = fields.map(value => /^\s*balance\s*\(\s*([a-z]{3})\s*\)\s*$/i.exec(value)?.[1].toUpperCase()).find(code => code && currencies.has(code))
+  return { date, merchant, debit, credit, amount, headerCurrency, currency: col('currency', 'ccy', 'iso'), account: col('account', 'wallet', 'card'), reference: col('reference', 'id', 'txn', 'transaction id', 'ref chq no', 'ref cheque no', 'ref', 'chq no', 'utr', 'reference no') }
+}
+
 function calendarDate(text: string, order: string) {
   const parts = text.split(/[-/. ]/)
   let year: number, month: number, day: number
@@ -12,6 +29,7 @@ function calendarDate(text: string, order: string) {
   else {
     year = Number(parts[2])
     const named = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(parts[1].toLowerCase()) + 1
+    if (parts[2].length === 2 && (named || order === 'DMY' || order === 'MDY')) year += 2000
     if (named) { month = named; day = Number(parts[0]) }
     else if (order === 'DMY') [day,month] = parts.map(Number)
     else if (order === 'MDY') [month,day] = parts.map(Number)
@@ -75,29 +93,31 @@ function decimal(value: bigint) {
 export function summarize(table: string[][], fallback: string, order = ''): Report {
   const groups = new Map<string, Parameters<typeof inspect>[0]>()
   const findings: Observation[] = [], recurring: Observation[] = []
-  let undated = 0, referenceColumn = -1
+  let undated = 0
   const entries: Entry[] = []
   const totals = new Map<string, [bigint, bigint]>()
   const repeats = new Map<string, number[]>()
-  let columns: { date: number; merchant: number; currency: number; debit: number; credit: number; amount: number; account: number } | undefined
+  let columns: Columns | undefined
   let skipped = 0
   if (table.length > 10001) throw new Error('Choose a statement with 10,000 rows or fewer.')
   table.forEach((cells, i) => {
     const fields = cells.map(c => c.trim())
-    const headers = fields.map(c => c.toLowerCase())
-    const col = (...names: string[]) => headers.findIndex(x => names.includes(x))
-    const date = col('date', 'posted', 'day', 'transaction date', 'trans date')
-    const merchant = col('description', 'merchant', 'payee', 'narration', 'particulars')
-    if (date >= 0 && merchant >= 0) {
-      referenceColumn = col('reference','id','txn','transaction id')
-      columns = { date, merchant, currency: col('currency','ccy','iso'), amount: col('amount','value','total'), debit: col('debit','withdrawal','withdrawals','withdraws'), credit: col('credit','deposit','deposits'), account: col('account','wallet','card') }
+    const header = columnsFor(fields)
+    if (header) {
+      if (header.currency < 0 && header.headerCurrency && fallback && fallback !== header.headerCurrency) throw new Error(`Currency conflict: the statement header specifies ${header.headerCurrency}, but ${fallback} was selected. Choose the file's currency or ${header.headerCurrency}.`)
+      if (header.currency < 0 && !header.headerCurrency && !currencies.has(fallback)) throw new Error('Select the statement currency in “Currency if missing from file”, then choose the file again.')
+      columns = header
       return
     }
     if (!columns || fields.every(x => !x)) return
     const c = columns
     try {
-      const currency = c.currency >= 0 ? fields[c.currency]?.toUpperCase() : fallback
+      const currency = (c.currency >= 0 ? fields[c.currency]?.toUpperCase() : undefined) || c.headerCurrency || fallback
       if (!currencies.has(currency) || !fields[c.merchant] || !/^\d{1,4}[-/. ](?:\d{1,2}|[A-Za-z]{3})[-/. ]\d{1,4}$/.test(fields[c.date])) throw new Error('row')
+      const dateText = fields[c.date]
+      const calendar = calendarDate(dateText, order)
+      const knownOrder = /^\d{4}[-/. ]/.test(dateText) || /[A-Za-z]/.test(dateText) || order === 'DMY' || order === 'MDY'
+      if (knownOrder && !calendar) throw new Error('date')
       let amount: bigint
       if (c.debit >= 0 || c.credit >= 0) {
         const side = (n: number) => !fields[n] || fields[n] === '-' ? 0n : units(fields[n])
@@ -114,12 +134,11 @@ export function summarize(table: string[][], fallback: string, order = ''): Repo
       const entry: Entry = { row: i + 1, date: fields[c.date], merchant: fields[c.merchant], amount: decimal(magnitude), currency, direction: isDebit ? 'Debit' : 'Credit' }
       entries.push(entry)
       if (isDebit) {
-        const calendar = calendarDate(entry.date, order)
         if (!calendar) undated++
         else if (!/\b(transfer|reversal|refund|paypal|razorpay|paytm|billdesk)\b/i.test(entry.merchant)) {
           const identity = JSON.stringify([entry.merchant, currency, fields[c.account] ?? ''])
           const history = groups.get(identity) ?? []
-          history.push({entry, date:calendar, reference:fields[referenceColumn] ?? ''})
+          history.push({entry, date:calendar, reference:fields[c.reference] ?? ''})
           groups.set(identity, history)
         }
         const key = JSON.stringify([entry.merchant, currency, entry.amount, fields[c.account] ?? ''])
@@ -129,7 +148,8 @@ export function summarize(table: string[][], fallback: string, order = ''): Repo
       }
     } catch { skipped++ }
   })
-  if (!entries.length) throw new Error('No supported transaction rows found. Check the format and currency, or try a CSV export.')
+  if (!columns) throw new Error(unsupportedHeader)
+  if (!entries.length) throw new Error('No supported transaction rows found. Check transaction dates, debit/credit amounts and currency.')
   for (const group of groups.values()) inspect(group, findings, recurring)
   return { entries, skipped, findings, recurring, undated, totals: [...totals].map(([ccy, [d,c]]) => [ccy, decimal(d), decimal(c)]), repeats: [...repeats].filter(([,rows]) => rows.length >= 2).map(([key,rows]) => [JSON.parse(key).slice(0,3).join(' · '),rows]) }
 }
@@ -145,7 +165,16 @@ export async function readStatement(file: File, currency: string, order = ''): P
   if (pdf || !/\.csv$/i.test(file.name) || data.includes(0)) throw new Error('Choose a UTF-8 CSV or a supported text PDF.')
   let csv: string
   try { csv = new TextDecoder('utf-8', { fatal: true }).decode(data) } catch { throw new Error('Save the CSV as UTF-8 and try again.') }
-  const parsed = Papa.parse<string[]>(csv, { delimitersToGuess: [',',';','\t'], skipEmptyLines: false })
-  if (parsed.errors.length) throw new Error('The CSV has an unreadable delimiter or quoted field.')
-  return summarize(parsed.data, currency, order)
+  const delimiters = [',', ';', '\t']
+  const parsed = Papa.parse<string[]>(csv, { delimitersToGuess: delimiters, skipEmptyLines: false })
+  const hasHeader = (rows: string[][]) => rows.some(row => columnsFor(row))
+  if (!parsed.errors.length && hasHeader(parsed.data)) return summarize(parsed.data, currency, order)
+  // Uneven bank export preambles can defeat delimiter guessing. Look for a recognized header instead.
+  const candidates = delimiters.map(delimiter => Papa.parse<string[]>(csv, { delimiter, skipEmptyLines: false }))
+    .filter(candidate => hasHeader(candidate.data))
+  const valid = candidates.filter(candidate => !candidate.errors.length)
+  if (valid.length === 1) return summarize(valid[0].data, currency, order)
+  if (valid.length > 1) throw new Error('The CSV delimiter is ambiguous. Save the statement as a comma-separated CSV.')
+  if (candidates.length || parsed.errors.some(error => error.type === 'Quotes')) throw new Error('The CSV has an unreadable delimiter or quoted field.')
+  throw new Error(unsupportedHeader)
 }

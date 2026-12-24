@@ -80,7 +80,7 @@ export function DevicePanel({owner}: {owner:string}) {
     <p className="section-label">On this device</p><h2 id="device-heading">Analyze your statement</h2>
     <p>Your file stays in this tab. Closing the tab or clearing the report removes it from this view.</p>
     <p><a href="/example-billing-review.csv" download>Download an example CSV</a> to try a report with a monthly price increase and a possible duplicate charge.</p>
-    <details className="format-guide"><summary>Supported files</summary><p>Choose a UTF-8 CSV or selectable-text PDF with a date, description or merchant, and debit/credit columns or a signed amount (negative for debits). PDF tables need aligned columns or pipe separators. Scans and locked PDFs are unsupported. Limit 1 MiB, 10 PDF pages and 10,000 rows.</p></details>
+    <details className="format-guide"><summary>Supported files</summary><p>Choose a UTF-8 CSV or selectable-text PDF with a date, description or merchant, and debit/credit columns or a signed amount (negative for debits). CSV headings such as TRANS DATE, WITHDRAWS, Txn Date, Particulars / Narration, Withdrawal (Dr) and Deposit (Cr) are recognized. If the file includes neither a currency column nor a currency-qualified balance heading such as Balance (INR), select the statement currency below. Choose the printed date order for numeric dates. PDF tables need aligned columns or pipe separators. Scans and locked PDFs are unsupported. Limit 1 MiB, 10 PDF pages and 10,000 rows.</p></details>
     <label>Currency if missing from file <select value={currency} onChange={e => { clear(); setCurrency(e.target.value) }}>
       <option value="">Use the file’s currency</option>{Intl.supportedValuesOf('currency').map(c => <option key={c}>{c}</option>)}
     </select></label>
