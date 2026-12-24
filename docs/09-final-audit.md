@@ -1,5 +1,7 @@
 # FinSpect submission checklist
 
+For the latest judge-facing package prepared on 2026-12-24, see [submission guide](submission/README.md), [release audit](submission/RELEASE_AUDIT.md) and [Codex evidence pack](../evidence/CODEX_EVIDENCE_PACK.md). Deployment URL supplied by the author: https://finspect.onrender.com/. External verification remains open.
+
 | Stage | Deliverable | Remaining evidence |
 | --- | --- | --- |
 | Understand | Research, interview plan, synthetic profiles and edge-case inventory | Real interviews and verified issuer schemas |

@@ -1,7 +1,7 @@
 import Papa from 'papaparse'
 
 const currencies = new Set(Intl.supportedValuesOf('currency'))
-type Entry = { row: number; date: string; merchant: string; amount: string; direction: 'Debit' | 'Credit'; currency: string }
+export type Entry = { row: number; date: string; merchant: string; amount: string; direction: 'Debit' | 'Credit'; currency: string; month?: string }
 type Observation = { title: string; merchant: string; explanation: string; rule: string; rows: number[]; difference?: string }
 export type Report = { entries: Entry[]; totals: [string, string, string][]; repeats: [string, number[]][]; skipped: number; findings: Observation[]; recurring: Observation[]; undated: number }
 
@@ -37,6 +37,12 @@ function calendarDate(text: string, order: string) {
   }
   const date = new Date(Date.UTC(year,month-1,day))
   return year >= 1900 && date.getUTCFullYear() === year && date.getUTCMonth() === month-1 && date.getUTCDate() === day ? date : null
+}
+
+// Old saved reports can be charted only when the printed date is unambiguous.
+export function statementMonth(text: string) {
+  if (!/^\d{1,4}[-/. ](?:\d{1,2}|[A-Za-z]{3})[-/. ]\d{1,4}$/.test(text)) return undefined
+  return calendarDate(text, '')?.toISOString().slice(0, 7)
 }
 
 function inspect(group: {entry: Entry; date: Date; reference: string}[], findings: Observation[], recurring: Observation[]) {
@@ -131,7 +137,7 @@ export function summarize(table: string[][], fallback: string, order = ''): Repo
       const sum = totals.get(currency) ?? [0n, 0n]
       sum[isDebit ? 0 : 1] += magnitude
       totals.set(currency, sum)
-      const entry: Entry = { row: i + 1, date: fields[c.date], merchant: fields[c.merchant], amount: decimal(magnitude), currency, direction: isDebit ? 'Debit' : 'Credit' }
+      const entry: Entry = { row: i + 1, date: fields[c.date], merchant: fields[c.merchant], amount: decimal(magnitude), currency, direction: isDebit ? 'Debit' : 'Credit', ...(calendar ? {month: calendar.toISOString().slice(0,7)} : {}) }
       entries.push(entry)
       if (isDebit) {
         if (!calendar) undated++

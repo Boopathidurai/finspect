@@ -29,7 +29,7 @@ jobs:
       - run: npm run build
         working-directory: frontend/web
       - name: Test statement parsing, CSV export and report safety
-        run: node --test tests/e2e/device-statement.test.mjs tests/e2e/findings-export.test.mjs tests/e2e/recovery-ledger.test.mjs tests/e2e/rule-profile.test.mjs
+        run: node --test tests/e2e/device-statement.test.mjs tests/e2e/device-overview.test.mjs tests/e2e/findings-export.test.mjs tests/e2e/recovery-ledger.test.mjs tests/e2e/rule-profile.test.mjs
       - run: npx playwright install --with-deps chromium
         working-directory: frontend/web
       - run: |

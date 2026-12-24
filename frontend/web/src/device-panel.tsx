@@ -1,12 +1,42 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { readStatement, type Report } from './device-report'
 import { deviceHistory, readSaved, removeSaved, writeSaved } from './device-history'
+import { descriptionLabel, formatStatementMoney, monthlyActivity, proportionWidth } from './device-overview'
+
+const commonCurrencies = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD', 'CAD']
+const currencyOptions = Intl.supportedValuesOf('currency').filter(c => !commonCurrencies.includes(c))
+const monthLabel = (month: string) => new Intl.DateTimeFormat(undefined, {month:'short', year:'numeric', timeZone:'UTC'}).format(new Date(month + '-01T00:00:00Z'))
+
+function MonthlyOverview({report,currency}: {report: Report; currency: string}) {
+  const {months,totalMonths,undated} = useMemo(() => monthlyActivity(report.entries,currency),[report,currency])
+  const maximum = months.reduce((max,month) => month.debit > max || month.credit > max ? (month.debit > month.credit ? month.debit : month.credit) : max,0n)
+  return <figure className="device-monthly panel" aria-label={`Monthly debit and credit amounts in ${currency}`}>
+    <div className="device-chart-heading"><figcaption><h3>Monthly cash movement</h3><p className="muted">Debits and credits by transaction month · {currency}</p></figcaption>
+      <div className="device-legend"><span><i className="debit" /> Debits</span><span><i className="credit" /> Credits</span></div></div>
+    {months.length ? <div className="device-month-rows">{months.map(month => <div className="device-month-row" key={month.month}>
+      <strong>{monthLabel(month.month)}</strong><div className="device-month-bars">
+        {([['debit',month.debit],['credit',month.credit]] as const).map(([kind,amount]) => <div className="device-month-track-row" key={kind}>
+          <span className="device-month-track" aria-hidden="true"><span className={kind} style={{width:`${proportionWidth(amount,maximum)}%`}} /></span>
+          <span className="device-chart-amount"><span className="sr-only">{kind === 'debit' ? 'Debits: ' : 'Credits: '}</span>{formatStatementMoney(currency,amount)}</span>
+        </div>)}
+      </div></div>)}</div> : <div className="device-empty"><strong>Monthly totals unavailable</strong><p>Choose the printed date format and import again to chart dated transactions.</p></div>}
+    {totalMonths > 6 && <p className="muted device-chart-note">Latest 6 of {totalMonths} months with dated transactions.</p>}
+    {undated > 0 && <p className="muted device-chart-note">{undated} transactions with unrecognized or ambiguous dates are excluded from this chart, but included in the imported totals.</p>}
+  </figure>
+}
+
+function Description({value}: {value:string}) {
+  const label = descriptionLabel(value)
+  return <div className="device-description"><strong>{label}</strong>{label !== value.trim() && <details><summary>Original description</summary><p>{value}</p></details>}</div>
+}
 
 function Observations({items,onRows}: {items: Report['findings']; onRows: (rows: number[]) => void}) {
   const [count,setCount] = useState(20)
-  return <><div className="history-list">{items.slice(0,count).map(item => <article className="history-finding device-finding" data-rule={item.rule} key={item.rule + '-' + item.rows.join('-')}>
-    <div><strong>{item.title}</strong><span className="status-chip">{item.merchant}</span></div>
-    {item.difference && <div><strong>{item.difference} per charge</strong></div>}<p>{item.explanation}</p><small>{item.rule}</small><button className="quiet-button" onClick={() => onRows(item.rows)}>Inspect {item.rows.length} source rows</button>
+  return <><div className="device-findings-grid">{items.slice(0,count).map(item => <article className="device-finding" data-rule={item.rule} key={item.rule + '-' + item.rows.join('-')}>
+    <div className="device-finding-top"><span className="device-finding-label">{item.rule === 'DEVICE-03' ? 'Pattern to review' : 'Needs review'}</span><span className="device-rule">{item.rule}</span></div>
+    <h4>{item.title}</h4><p className="device-finding-merchant">{descriptionLabel(item.merchant)}</p>
+    {item.difference && <strong className="device-finding-delta">{item.difference} per charge</strong>}
+    <p className="device-finding-copy">{item.explanation}</p><button className="quiet-button" onClick={() => onRows(item.rows)}>Inspect {item.rows.length} source rows</button>
   </article>)}</div>{items.length > count && <button className="quiet-button" onClick={() => setCount(count+20)}>Show more results</button>}</>
 }
 function download(report: Report) {
@@ -23,7 +53,11 @@ export function DevicePanel({owner}: {owner:string}) {
   const [order,setOrder] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { if (report) heading.current?.focus() }, [report])
-  const [limit, setLimit] = useState(50)
+  const [page, setPage] = useState(0)
+  const [query,setQuery] = useState('')
+  const [direction,setDirection] = useState('All')
+  const [transactionCurrency,setTransactionCurrency] = useState('All')
+  const [overviewCurrency,setOverviewCurrency] = useState('')
   const [selected,setSelected] = useState<number[] | null>(null)
   const [saved,setSaved] = useState<string[]>([])
   const [savedId,setSavedId] = useState('')
@@ -37,7 +71,9 @@ export function DevicePanel({owner}: {owner:string}) {
   useEffect(() => { if (selected) register.current?.focus() },[selected])
   const generation = useRef(0)
   useEffect(() => () => { generation.current++ }, [])
-  function clear() { generation.current++; setReport(null); setStatus(''); setLimit(50); setSelected(null); setSavedId('') }
+  function resetFilters() { setPage(0); setQuery(''); setDirection('All'); setTransactionCurrency('All') }
+  function clear() { generation.current++; setReport(null); setStatus(''); resetFilters(); setSelected(null); setSavedId(''); setOverviewCurrency('') }
+  function inspectRows(ids: number[]) { resetFilters(); setSelected(ids) }
   async function save() {
     if (!report || writing || savedId) return
     const version = generation.current
@@ -64,8 +100,17 @@ export function DevicePanel({owner}: {owner:string}) {
     try { await removeSaved(id); setSaved(ids => ids.filter(key => key !== id)); if(savedId === id) clear() }
     catch { setStatus('Could not delete the saved report.') }
   }
-  const rowIds = selected && new Set(selected)
-  const rows = report?.entries.filter(e => !rowIds || rowIds.has(e.row)) ?? []
+  const entriesByRow = useMemo(() => new Map(report?.entries.map(entry => [entry.row,entry]) ?? []),[report])
+  const rowIds = useMemo(() => selected && new Set(selected),[selected])
+  const rows = useMemo(() => report?.entries.filter(e => !rowIds || rowIds.has(e.row)) ?? [],[report,rowIds])
+  const filteredRows = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return rows.filter(e => (direction === 'All' || e.direction === direction) && (transactionCurrency === 'All' || e.currency === transactionCurrency) && (!needle || `${e.row} ${e.date} ${e.merchant} ${descriptionLabel(e.merchant)} ${e.amount} ${e.currency}`.toLowerCase().includes(needle)))
+  },[rows,query,direction,transactionCurrency])
+  const pageSize = 25
+  const currentPage = Math.min(page,Math.max(0,Math.ceil(filteredRows.length/pageSize)-1))
+  const activeCurrency = overviewCurrency || report?.totals[0]?.[0] || ''
+  const totals = report?.totals.find(([currency]) => currency === activeCurrency)
   async function analyze(file?: File) {
     clear()
     if (!file) return
@@ -76,40 +121,58 @@ export function DevicePanel({owner}: {owner:string}) {
       if (generation.current === id) { setReport(next); setStatus('') }
     } catch (error) { if (generation.current === id) setStatus(error instanceof Error ? error.message : 'Could not read this statement.') }
   }
-  return <section id="upload" className="panel" aria-labelledby="device-heading">
-    <p className="section-label">On this device</p><h2 id="device-heading">Analyze your statement</h2>
-    <p>Your file stays in this tab. Closing the tab or clearing the report removes it from this view.</p>
-    <p><a href="/example-billing-review.csv" download>Download an example CSV</a> to try a report with a monthly price increase and a possible duplicate charge.</p>
-    <details className="format-guide"><summary>Supported files</summary><p>Choose a UTF-8 CSV or selectable-text PDF with a date, description or merchant, and debit/credit columns or a signed amount (negative for debits). CSV headings such as TRANS DATE, WITHDRAWS, Txn Date, Particulars / Narration, Withdrawal (Dr) and Deposit (Cr) are recognized. If the file includes neither a currency column nor a currency-qualified balance heading such as Balance (INR), select the statement currency below. Choose the printed date order for numeric dates. PDF tables need aligned columns or pipe separators. Scans and locked PDFs are unsupported. Limit 1 MiB, 10 PDF pages and 10,000 rows.</p></details>
-    <label>Currency if missing from file <select value={currency} onChange={e => { clear(); setCurrency(e.target.value) }}>
-      <option value="">Use the file’s currency</option>{Intl.supportedValuesOf('currency').map(c => <option key={c}>{c}</option>)}
-    </select></label>
-    <label>Numeric date format <select value={order} onChange={e => { clear(); setOrder(e.target.value) }}>
-      <option value="">Year first or named month</option><option value="DMY">Day / month / year</option><option value="MDY">Month / day / year</option>
-    </select></label>
-    <label>Choose CSV or PDF <input type="file" accept=".csv,.pdf" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; void analyze(file) }} /></label>
-    <p role="status">{status}</p>
-    {!!saved.length && <details><summary>Saved on this device ({saved.length})</summary>{saved.map(id => <div key={id} className="device-actions">
-      <span>{new Date(Number(id.split('/').at(-2))).toLocaleString()}</span>
-      <button className="quiet-button" onClick={() => void reopen(id)}>Open report</button><button className="quiet-button" onClick={() => void erase(id)}>Delete</button>
-    </div>)}</details>}
-    {report && <><div className="section-title-row"><h2 ref={heading} tabIndex={-1}>Statement report</h2><div><button className="quiet-button" onClick={() => download(report)}>Download full report (JSON)</button> <button className="quiet-button" onClick={clear}>Clear report</button></div></div>
-      <p>{report.entries.length} transaction rows analyzed · {report.skipped} nonempty rows skipped after the header. Check the dates, amounts and directions against your statement.</p>
-      <div className="device-actions"><button className="secondary" disabled={writing || !!savedId} onClick={() => void save()}>{savedId ? 'Saved on this device' : 'Save on this device'}</button>
-      <small>Saving keeps the parsed transactions and findings in this browser. Use this on a trusted device.</small></div>
-      <h3>Potential billing anomalies ({report.findings.length})</h3>
-      {report.undated > 0 && <p role="status">{report.undated} debit rows have dates that could not be interpreted. Check the date format above and choose the file again.</p>}
-      {report.findings.length ? <Observations items={report.findings} onRows={ids => {setLimit(50);setSelected(ids)}} /> : <p>No matching anomalies in the rows checked. Same-day repeats need two equal debits. A price increase needs four monthly charges with the same description, currency and account.</p>}
-      <h3>Recurring patterns ({report.recurring.length})</h3>
-      {report.recurring.length ? <Observations items={report.recurring} onRows={ids => {setLimit(50);setSelected(ids)}} /> : <p>No monthly pattern found across three consecutive months. A single statement may cover too little history.</p>}
-      <p className="muted">Checks use exact descriptions and exclude credits and recognized transfer, reversal, refund and payment processor labels. Account separation depends on the file including an account column.</p>
-      <h3>Debit and credit totals</h3>
-      <div className="table-wrap"><table><thead><tr><th>Currency</th><th>Total debits</th><th>Total credits</th></tr></thead><tbody>{report.totals.map(([c,d,v]) => <tr key={c}><td>{c}</td><td>{d}</td><td>{v}</td></tr>)}</tbody></table></div>
-      <h3>Repeated debits</h3><p>Exact matches on description, amount, currency and account when present. These can include transfers and ordinary purchases. They do not establish a billing error or subscription.</p>
-      {report.repeats.length ? <ul>{report.repeats.slice(0,50).map(([label, rows]) => <li key={rows[0]}>{label} · Rule DEVICE-01 · {rows.length} matching rows <details><summary>Source rows</summary>{rows.join(', ')}</details></li>)}</ul> : <p>No exact repeats found.</p>}
-      {report.repeats.length > 50 && <p>Showing the first 50 groups.</p>}
-      <h3 tabIndex={-1} ref={register}>{selected ? "Source transactions (" + rows.length + ")" : "Transaction rows"}</h3>{selected && <button className="quiet-button" onClick={() => {setSelected(null);setLimit(50)}}>Show all transactions</button>}<p>Dates are shown as printed. PDF row numbers refer to extracted text lines.</p>
-      <div className="table-wrap"><table className="activity-table"><thead><tr>{['Row','Date','Description','Direction','Amount'].map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.slice(0,limit).map(e => <tr key={e.row}><td>{e.row}</td><td>{e.date}</td><td>{e.merchant}</td><td>{e.direction}</td><td>{e.currency} {e.amount}</td></tr>)}</tbody></table></div>
-      {limit < rows.length && <button className="quiet-button" onClick={() => setLimit(limit + 100)}>Show more rows</button>}</>}
+  return <section id="upload" className="device-workspace" aria-labelledby="device-heading">
+    <div className="panel device-import-panel">
+      <div className="device-import-heading"><div><p className="section-label">Private local analysis</p><h2 id="device-heading">Analyze your statement</h2><p>Upload a CSV or text PDF. Your statement is processed in this browser, not sent to the server.</p></div><a className="quiet-button" href="/example-billing-review.csv" download>Download example CSV</a></div>
+      <div className="device-import-fields">
+        <label>Currency if missing from file <select value={currency} onChange={e => { if (!report) setStatus(''); setCurrency(e.target.value) }}>
+          <option value="">Use the file's currency</option><optgroup label="Common currencies">{commonCurrencies.map(c => <option key={c}>{c}</option>)}</optgroup><optgroup label="All other currencies">{currencyOptions.map(c => <option key={c}>{c}</option>)}</optgroup>
+        </select><small>Choose INR for an Indian rupee statement with no currency column.</small></label>
+        <label>Numeric date format <select value={order} onChange={e => { if (!report) setStatus(''); setOrder(e.target.value) }}>
+          <option value="">Year first or named month</option><option value="DMY">Day / month / year</option><option value="MDY">Month / day / year</option>
+        </select><small>Match the dates printed in the next file.</small></label>
+        <label className="device-file-label">Choose CSV or PDF <input type="file" accept=".csv,.pdf" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; void analyze(file) }} /><small>Up to 1 MiB · 10 PDF pages · 10,000 rows</small></label>
+      </div>
+      {status && <p role="status" className="notice">{status}</p>}
+      <div className="device-import-footer"><details className="format-guide"><summary>Supported files</summary><p>UTF-8 CSV or selectable-text PDF with date, description and debit/credit columns or a signed amount (negative is debit). Common bank headings including TRANS DATE, WITHDRAWS, Txn Date, Particulars / Narration and Withdrawal (Dr) are accepted. Balance (INR) identifies the currency; otherwise select it if missing. PDF tables need aligned columns or pipe separators. Scans and locked PDFs are unsupported.</p></details>
+        {!!saved.length && <details className="device-saved"><summary>Saved on this device ({saved.length})</summary>{saved.map(id => <div key={id} className="device-actions"><span>{new Date(Number(id.split('/').at(-2))).toLocaleString()}</span><button className="quiet-button" onClick={() => void reopen(id)}>Open report</button><button className="quiet-button" onClick={() => void erase(id)}>Delete</button></div>)}</details>}</div>
+    </div>
+    {report && <section className="device-report-dashboard" aria-labelledby="device-report-title">
+      <header className="device-report-heading"><div><p className="section-label">Statement overview</p><h2 ref={heading} tabIndex={-1} id="device-report-title">Statement report</h2><p className="muted">{report.entries.length.toLocaleString()} rows analyzed · {report.skipped.toLocaleString()} skipped</p></div>
+        <div className="device-report-actions"><button className="secondary" disabled={writing || !!savedId} onClick={() => void save()}>{savedId ? 'Saved on this device' : 'Save on this device'}</button><button className="quiet-button" onClick={() => download(report)}>Download full report (JSON)</button><button className="quiet-button" onClick={clear}>Clear report</button></div>
+      </header>
+      <nav className="device-report-nav" aria-label="Statement report sections"><a href="#device-overview">Overview</a><a href="#device-anomalies">Billing review <span>{report.findings.length}</span></a><a href="#device-recurring">Recurring patterns <span>{report.recurring.length}</span></a><a href="#device-register">Transactions</a></nav>
+      {report.skipped > 0 || report.undated > 0 ? <div className="notice device-quality-warning" role="status"><strong>Review import quality</strong><p>{report.skipped > 0 && `${report.skipped} nonempty rows were skipped. `}{report.undated > 0 && `${report.undated} debit rows have unrecognized or ambiguous dates and cannot be checked for calendar-based patterns. `}Check the printed date, currency and amount columns against your original statement.</p></div> : <p className="device-quality-ok"><span aria-hidden="true">✓</span> No nonempty rows skipped after the header. Check dates, directions and amounts against the original.</p>}
+      <section id="device-overview" className="device-overview-section" aria-label="Statement totals">
+        {report.totals.length > 1 && <label className="device-currency-filter">Overview currency <select value={activeCurrency} onChange={e=>setOverviewCurrency(e.target.value)}>{report.totals.map(([c])=><option key={c}>{c}</option>)}</select></label>}
+        <dl className="device-kpis">
+          <div className="device-kpi device-kpi-debit"><dt>Total debits</dt><dd>{totals && formatStatementMoney(totals[0],totals[1])}</dd><small>Money out · {activeCurrency}</small></div>
+          <div className="device-kpi device-kpi-credit"><dt>Total credits</dt><dd>{totals && formatStatementMoney(totals[0],totals[2])}</dd><small>Money in · {activeCurrency}</small></div>
+          <div className="device-kpi device-kpi-review"><dt>Potential anomalies</dt><dd>{report.findings.length}</dd><small>Review signals, not confirmed errors</small></div>
+          <div className="device-kpi device-kpi-recurring"><dt>Recurring patterns</dt><dd>{report.recurring.length}</dd><small>Possible monthly charges</small></div>
+        </dl>
+        <MonthlyOverview report={report} currency={activeCurrency} />
+      </section>
+      <div className="device-review-layout">
+        <section id="device-anomalies" className="panel device-review-section"><div className="device-review-heading"><div><p className="section-label">Billing review</p><h3>Potential billing anomalies ({report.findings.length})</h3></div></div>
+          {report.findings.length ? <Observations items={report.findings} onRows={inspectRows} /> : <div className="device-empty"><strong>No matching anomalies in the rows checked</strong><p>Recheck new statements for changes or repeated charges. This is not a guarantee that billing is correct.</p></div>}
+        </section>
+        <section id="device-recurring" className="panel device-review-section"><div className="device-review-heading"><div><p className="section-label">Monthly patterns</p><h3>Recurring patterns ({report.recurring.length})</h3></div></div>
+          {report.recurring.length ? <Observations items={report.recurring} onRows={inspectRows} /> : <div className="device-empty"><strong>No monthly pattern detected</strong><p>Matching descriptions and dates across three consecutive months are required. Different transaction IDs in bank narration can hide a recurring payment.</p></div>}
+        </section>
+      </div>
+      <details className="panel device-method"><summary>How these findings are detected</summary><p>Checks match exact descriptions, currency and account (when present). Recognized transfer, reversal, refund and payment processor labels and credits are excluded from calendar-based anomaly checks. Price increases require four consecutive monthly debits; same-day repeats require two equal debits. Missing or shared references cannot establish separate duplicate charges. Recurring timing is a review signal, not a confirmed subscription.</p></details>
+      <details className="panel device-repeats"><summary>Repeated debits ({report.repeats.length})</summary><p className="muted">Exact repeated descriptions and amounts, including ordinary purchases and transfers. Review the source before deciding whether a charge is incorrect.</p>
+        {report.repeats.length ? <ul>{report.repeats.slice(0,50).map(([label, ids]) => { const first = entriesByRow.get(ids[0]); return <li key={ids[0]}><div><strong>{first ? descriptionLabel(first.merchant) : descriptionLabel(label)}</strong><small>{first ? formatStatementMoney(first.currency,first.amount) : ''} · {ids.length} matching rows · DEVICE-01</small></div><button className="quiet-button" onClick={()=>inspectRows(ids)}>Inspect {ids.length} rows</button></li>})}</ul> : <p>No exact repeats found.</p>}
+        {report.repeats.length > 50 && <p className="muted">Showing the first 50 groups.</p>}
+      </details>
+      <section id="device-register" className="panel device-register"><div className="device-register-heading"><div><p className="section-label">Transaction register</p><h3 tabIndex={-1} ref={register}>{selected ? `Source transactions (${rows.length})` : 'Transaction rows'}</h3><p className="muted">Dates are shown as printed. Expand original descriptions when needed.</p></div>{selected && <button className="quiet-button" onClick={() => {setSelected(null);resetFilters()}}>Show all transactions</button>}</div>
+        <div className="device-table-filters"><label>Search transactions <input type="search" placeholder="Description, date, row or amount" value={query} onChange={e=>{setQuery(e.target.value);setPage(0)}} /></label><label>Direction <select value={direction} onChange={e=>{setDirection(e.target.value);setPage(0)}}><option value="All">All directions</option><option>Debit</option><option>Credit</option></select></label>{report.totals.length > 1 && <label>Currency <select value={transactionCurrency} onChange={e=>{setTransactionCurrency(e.target.value);setPage(0)}}><option value="All">All currencies</option>{report.totals.map(([c])=><option key={c}>{c}</option>)}</select></label>}<button className="quiet-button" onClick={resetFilters}>Reset filters</button></div>
+        <div className="table-wrap device-table-wrap"><table className="activity-table device-table"><thead><tr>{['Row','Date','Description','Direction','Amount'].map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead><tbody>{filteredRows.slice(currentPage*pageSize,(currentPage+1)*pageSize).map(e => <tr key={e.row}><td>{e.row}</td><td>{e.date}</td><td><Description value={e.merchant}/></td><td><span className={`direction-chip ${e.direction.toLowerCase()}`}>{e.direction}</span></td><td className="amount-cell">{formatStatementMoney(e.currency,e.amount)}</td></tr>)}</tbody></table></div>
+        {!filteredRows.length && <div className="device-empty"><strong>No matching transactions</strong><p>Try a different search or reset the filters.</p></div>}
+        <div className="device-pagination"><span>{filteredRows.length ? `${currentPage*pageSize+1}–${Math.min((currentPage+1)*pageSize,filteredRows.length)} of ${filteredRows.length.toLocaleString()} transactions` : '0 transactions'}</span><div><button className="quiet-button" disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Previous</button><button className="quiet-button" disabled={(currentPage+1)*pageSize>=filteredRows.length} onClick={()=>setPage(currentPage+1)}>Next</button></div></div>
+      </section>
+      <p className="muted device-privacy-note">This report stays in tab memory unless you save it on this device. Saving or downloading includes parsed transaction details: use a trusted device. Clearing the view does not delete saved copies.</p>
+    </section>}
   </section>
 }
